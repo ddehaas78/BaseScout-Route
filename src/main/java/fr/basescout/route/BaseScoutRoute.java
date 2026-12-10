@@ -48,7 +48,8 @@ import net.fabricmc.loader.api.FabricLoader;
  * the chat; a route too long for it is copied as BSR1: then base64 of {"dim": 0 | -1 | 1, "stops": [[x, z, name], ...]}:
  * /route paste alone opens a window to paste it in (no length limit there). The next stop shows at
  * the top of the screen with the game's arrow turned towards it and its distance, and reaching it (10 blocks)
- * moves on to the one after. /route gui moves that box anywhere on the screen (dragged with the mouse).
+ * moves on to the one after. /route gui moves that box anywhere on the screen (dragged with the mouse), resizes it
+ * (its side handles) and picks its text's colour (a colour wheel).
  * Client side only: nothing is sent to the server.
  */
 public class BaseScoutRoute implements ClientModInitializer {
@@ -80,7 +81,9 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static boolean shown = true;
 	private static Screen pending = null;   // /route paste alone, /route gui: the window opens on the next tick (the chat closes first)
 	private static float hudX = -1, hudY = -1;   // where the box is: its middle across and its top, as parts of the screen (-1: top middle)
-	private static int boxL, boxT, boxW, boxH;   // the box as last drawn (gui pixels), to grab it in /route gui
+	private static float hudScale = 1;   // the box's size (0.5 to 3)
+	private static int hudColor = 0xFFFF55;   // its text's colour (yellow)
+	private static int boxL, boxT, boxW, boxH, baseW, baseH;   // the box as last drawn (gui pixels) and at size 1, to grab it in /route gui
 	private static long editFrame = 0;   // last frame /route gui drew the box: the HUD leaves it to the window then
 
 	@Override
@@ -108,7 +111,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static int help(FabricClientCommandSource src) {
 		src.sendFeedback(Component.literal("Base Scout Route: on the site, press Mod in the Route panel, then in the chat Ctrl+V and Enter "
 				+ "(a long route: /route paste, then paste it in the window).\n"
-				+ "/route next, /route back: skip a stop or go back one · /route list · /route hide, /route show · /route gui: move the box · /route clear"));
+				+ "/route next, /route back: skip a stop or go back one · /route list · /route hide, /route show · /route gui: move, resize or recolour the box · /route clear"));
 		return 1;
 	}
 
@@ -302,7 +305,10 @@ public class BaseScoutRoute implements ClientModInitializer {
 			text = (next + 1) + "/" + STOPS.size() + "  " + s.name() + " · " + Math.round(Math.hypot(dx, dz)) + " blocks";
 		}
 		boolean nav = !Double.isNaN(rel);
-		int icon = nav ? 22 : 0, bw = mc.font.width(text) + icon + 8, bh = nav ? 22 : 14, gw = graphics.guiWidth(), gh = graphics.guiHeight();
+		int icon = nav ? 18 : 0, gw = graphics.guiWidth(), gh = graphics.guiHeight();
+		baseW = mc.font.width(text) + icon + 4;   // the box at size 1, tight around the arrow and the text
+		baseH = nav ? 16 : 12;
+		int bw = Math.round(baseW * hudScale), bh = Math.round(baseH * hudScale);
 		int left = hudX < 0 ? (gw - bw) / 2 : Math.round(hudX * gw - bw / 2f), top = hudX < 0 ? (nav ? 2 : 1) : Math.round(hudY * gh);
 		left = Math.max(0, Math.min(gw - bw, left));   // always whole on the screen
 		top = Math.max(0, Math.min(gh - bh, top));
@@ -310,18 +316,27 @@ public class BaseScoutRoute implements ClientModInitializer {
 		boxT = top;
 		boxW = bw;
 		boxH = bh;
+		int col = 0xFF000000 | hudColor;
 		graphics.fill(left, top, left + bw, top + bh, 0x90000000);
+		graphics.pose().pushMatrix();
+		graphics.pose().translate(left, top);
+		graphics.pose().scale(hudScale);
 		if (nav) {
-			arrow(graphics, left + 13, top + 11, (float) Math.toRadians(rel));
-			graphics.text(mc.font, text, left + 4 + icon, top + 7, 0xFFFFFF55);
+			arrow(graphics, 9, 8, (float) Math.toRadians(rel));
+			graphics.text(mc.font, text, 1 + icon, 4, col);
 		} else {
-			graphics.text(mc.font, text, left + 4, top + 3, 0xFFFFFF55);
+			graphics.text(mc.font, text, 2, 2, col);
 		}
-		if (edit) {   // a yellow frame: it can be grabbed
-			graphics.fill(left - 1, top - 1, left + bw + 1, top, 0xFFFFFF55);
-			graphics.fill(left - 1, top + bh, left + bw + 1, top + bh + 1, 0xFFFFFF55);
-			graphics.fill(left - 1, top, left, top + bh, 0xFFFFFF55);
-			graphics.fill(left + bw, top, left + bw + 1, top + bh, 0xFFFFFF55);
+		graphics.pose().popMatrix();
+		if (edit) {   // a frame in the text's colour, and handles on the sides to resize it
+			graphics.fill(left - 1, top - 1, left + bw + 1, top, col);
+			graphics.fill(left - 1, top + bh, left + bw + 1, top + bh + 1, col);
+			graphics.fill(left - 1, top, left, top + bh, col);
+			graphics.fill(left + bw, top, left + bw + 1, top + bh, col);
+			int my = top + bh / 2, mx = left + bw / 2;
+			graphics.fill(left - 3, my - 4, left, my + 4, col);
+			graphics.fill(left + bw, my - 4, left + bw + 3, my + 4, col);
+			graphics.fill(mx - 4, top + bh, mx + 4, top + bh + 3, col);
 		}
 	}
 
@@ -336,24 +351,52 @@ public class BaseScoutRoute implements ClientModInitializer {
 		graphics.pose().popMatrix();
 	}
 
-	/** /route gui: drag the box at the top of the screen anywhere; Reset puts it back at the top middle. */
+	/** HSV (0..1 each) to 0xRRGGBB. */
+	private static int hsv(float h, float s, float v) {
+		float r, g, b, f = (h * 6) % 6, c = v * s, x = c * (1 - Math.abs(f % 2 - 1)), m = v - c;
+		if (f < 1) { r = c; g = x; b = 0; } else if (f < 2) { r = x; g = c; b = 0; } else if (f < 3) { r = 0; g = c; b = x; }
+		else if (f < 4) { r = 0; g = x; b = c; } else if (f < 5) { r = x; g = 0; b = c; } else { r = c; g = 0; b = x; }
+		return Math.round((r + m) * 255) << 16 | Math.round((g + m) * 255) << 8 | Math.round((b + m) * 255);
+	}
+
+	/** /route gui: drag the box anywhere, its side handles to resize it, the colour wheel for its text. Reset: top middle, size 1, yellow. */
 	static class MoveScreen extends Screen {
-		private boolean dragging = false;
+		private static final int R = 30;   // the wheel's radius
+		private int drag = 0;   // 1 moving, 2 resizing across, 3 resizing down, 4 wheel, 5 brightness
 		private double grabX, grabY;
+		private float hue, sat, val;
+		private int wx, wy, sx, sy;   // the wheel's middle, the brightness bar's top left
 
 		MoveScreen() {
 			super(Component.literal("Base Scout Route"));
+			readColor();
+		}
+
+		private void readColor() {   // the colour now, as hue, saturation and brightness
+			float r = (hudColor >> 16 & 255) / 255f, g = (hudColor >> 8 & 255) / 255f, b = (hudColor & 255) / 255f;
+			float max = Math.max(r, Math.max(g, b)), min = Math.min(r, Math.min(g, b)), d = max - min;
+			val = max;
+			sat = max == 0 ? 0 : d / max;
+			float h = d == 0 ? 0 : max == r ? ((g - b) / d) % 6 : max == g ? (b - r) / d + 2 : (r - g) / d + 4;
+			hue = ((h / 6) % 1 + 1) % 1;
 		}
 
 		@Override
 		protected void init() {
-			int y = this.height / 2 + 4;
+			int y = this.height / 2 - 30;
 			this.addRenderableWidget(Button.builder(Component.literal("Reset"), b -> {
 				hudX = -1;
 				hudY = -1;
+				hudScale = 1;
+				hudColor = 0xFFFF55;
+				readColor();
 				save();
 			}).pos(this.width / 2 - 102, y).size(100, 20).build());
 			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).pos(this.width / 2 + 2, y).size(100, 20).build());
+			wx = this.width / 2 - 12;
+			wy = Math.min(this.height / 2 + 30, this.height - R - 4);
+			sx = wx + R + 12;
+			sy = wy - R;
 		}
 
 		@Override
@@ -364,35 +407,78 @@ public class BaseScoutRoute implements ClientModInitializer {
 		@Override
 		public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
 			super.extractRenderState(graphics, mouseX, mouseY, delta);
-			graphics.centeredText(this.font, "Drag the route box with the mouse, wherever you want it", this.width / 2, this.height / 2 - 26, 0xFFFFFFFF);
-			graphics.centeredText(this.font, "Reset puts it back at the top · Done or Esc to close", this.width / 2, this.height / 2 - 14, 0xFFAAAAAA);
+			int y = this.height / 2 - 30;
+			graphics.centeredText(this.font, "Drag the box to move it, its side handles to resize it", this.width / 2, y - 26, 0xFFFFFFFF);
+			graphics.centeredText(this.font, "Text colour below · Reset: top, normal size, yellow · Done or Esc", this.width / 2, y - 14, 0xFFAAAAAA);
+			for (int dy = -R; dy < R; dy += 2) for (int dx = -R; dx < R; dx += 2) {   // the wheel: hue around, saturation outwards
+				double d = Math.hypot(dx + 1, dy + 1);
+				if (d > R) continue;
+				float h = (float) ((Math.atan2(dy + 1, dx + 1) / (2 * Math.PI) + 1) % 1);
+				graphics.fill(wx + dx, wy + dy, wx + dx + 2, wy + dy + 2, 0xFF000000 | hsv(h, (float) (d / R), val));
+			}
+			for (int i = 0; i < 2 * R; i += 2) graphics.fill(sx, sy + i, sx + 8, sy + i + 2, 0xFF000000 | hsv(hue, sat, 1 - i / (2f * R)));   // brightness, light at the top
+			int px = wx + (int) Math.round(Math.cos(hue * 2 * Math.PI) * sat * R), py = wy + (int) Math.round(Math.sin(hue * 2 * Math.PI) * sat * R);
+			graphics.fill(px - 2, py - 2, px + 2, py + 2, 0xFF000000);   // what's picked
+			graphics.fill(px - 1, py - 1, px + 1, py + 1, 0xFFFFFFFF);
+			int ty = sy + Math.round((1 - val) * (2 * R - 1));
+			graphics.fill(sx - 2, ty - 1, sx + 10, ty + 1, 0xFFFFFFFF);
+			graphics.fill(sx + 14, sy, sx + 30, sy + 16, 0xFF000000 | hudColor);   // the colour itself
 			editFrame = System.currentTimeMillis();
 			box(graphics, true);
+		}
+
+		private void pick(double mx, double my) {   // a click or drag on the wheel or the bar
+			if (drag == 4) {
+				double dx = mx - wx, dy = my - wy;
+				hue = (float) ((Math.atan2(dy, dx) / (2 * Math.PI) + 1) % 1);
+				sat = (float) Math.min(1, Math.hypot(dx, dy) / R);
+			} else {
+				val = (float) Math.max(0, Math.min(1, 1 - (my - sy) / (2.0 * R)));
+			}
+			hudColor = hsv(hue, sat, val);
 		}
 
 		@Override
 		public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 			if (super.mouseClicked(event, doubleClick)) return true;
-			if (event.x() < boxL || event.x() > boxL + boxW || event.y() < boxT || event.y() > boxT + boxH) return false;
-			dragging = true;
-			grabX = event.x() - boxL;
-			grabY = event.y() - boxT;
+			double mx = event.x(), my = event.y();
+			boolean inY = my >= boxT - 4 && my <= boxT + boxH + 4, inX = mx >= boxL - 4 && mx <= boxL + boxW + 4;
+			if (Math.hypot(mx - wx, my - wy) <= R + 2) drag = 4;
+			else if (mx >= sx - 2 && mx <= sx + 10 && my >= sy - 2 && my <= sy + 2 * R + 2) drag = 5;
+			else if (inY && (Math.abs(mx - boxL) <= 4 || Math.abs(mx - (boxL + boxW)) <= 4)) drag = 2;
+			else if (inX && Math.abs(my - (boxT + boxH)) <= 4) drag = 3;
+			else if (mx >= boxL && mx <= boxL + boxW && my >= boxT && my <= boxT + boxH) {
+				drag = 1;
+				grabX = mx - boxL;
+				grabY = my - boxT;
+			} else return false;
+			if (drag >= 4) pick(mx, my);
 			return true;
 		}
 
 		@Override
 		public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
-			if (!dragging) return super.mouseDragged(event, dx, dy);
-			double left = Math.max(0, Math.min(this.width - boxW, event.x() - grabX)), top = Math.max(0, Math.min(this.height - boxH, event.y() - grabY));
-			hudX = (float) ((left + boxW / 2.0) / this.width);
-			hudY = (float) (top / this.height);
+			double mx = event.x(), my = event.y();
+			if (drag == 0) return super.mouseDragged(event, dx, dy);
+			if (drag >= 4) pick(mx, my);
+			else if (drag == 2) hudScale = (float) Math.max(0.5, Math.min(3, 2 * Math.abs(mx - (boxL + boxW / 2.0)) / baseW));   // from the middle
+			else if (drag == 3) hudScale = (float) Math.max(0.5, Math.min(3, (my - boxT) / baseH));
+			else {
+				double left = Math.max(0, Math.min(this.width - boxW, mx - grabX)), top = Math.max(0, Math.min(this.height - boxH, my - grabY));
+				hudX = (float) ((left + boxW / 2.0) / this.width);
+				hudY = (float) (top / this.height);
+			}
+			if (drag == 2 || drag == 3) {   // keep the box where it is while it grows
+				if (hudX < 0) hudX = 0.5f;
+				if (hudY < 0) hudY = (float) boxT / this.height;
+			}
 			return true;
 		}
 
 		@Override
 		public boolean mouseReleased(MouseButtonEvent event) {
-			if (!dragging) return super.mouseReleased(event);
-			dragging = false;
+			if (drag == 0) return super.mouseReleased(event);
+			drag = 0;
 			save();
 			return true;
 		}
@@ -463,6 +549,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 		o.addProperty("shown", shown);
 		o.addProperty("hudX", hudX);
 		o.addProperty("hudY", hudY);
+		o.addProperty("scale", hudScale);
+		o.addProperty("color", hudColor);
 		JsonArray a = new JsonArray();
 		for (Stop s : STOPS) {
 			JsonArray e = new JsonArray();
@@ -487,6 +575,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 				hudX = o.get("hudX").getAsFloat();
 				hudY = o.get("hudY").getAsFloat();
 			}
+			if (o.has("scale")) hudScale = Math.max(0.5f, Math.min(3, o.get("scale").getAsFloat()));   // 1.7.0 and later
+			if (o.has("color")) hudColor = o.get("color").getAsInt() & 0xFFFFFF;
 			for (JsonElement e : o.getAsJsonArray("stops")) {
 				JsonArray a = e.getAsJsonArray();
 				STOPS.add(new Stop(a.get(0).getAsInt(), a.get(1).getAsInt(), a.get(2).getAsString()));

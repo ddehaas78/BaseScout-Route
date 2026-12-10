@@ -33,12 +33,12 @@ A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base S
 | `/route list` | Lists every stop in the chat: the ones done in grey (✔), the next one in yellow (➜) with how far it is, the others with the length of each leg (+695). |
 | `/route hide` | Hides the top of the screen. |
 | `/route show` | Shows them again. |
-| `/route gui` | Opens a window to move the box at the top of the screen: drag it with the mouse wherever you want it, **Reset** puts it back at the top middle, **Done** or Esc closes. Its place is kept. |
+| `/route gui` | Opens a window to change the box at the top of the screen: drag it with the mouse wherever you want it, drag the handles on its sides to make it bigger or smaller, and pick its text's colour on the colour wheel (with a brightness bar next to it). **Reset** puts it back at the top middle, normal size, yellow; **Done** or Esc closes. All of it is kept. |
 | `/route clear` | Deletes the route. |
 
 ![/route list in the chat](docs/list.png)
 
-The route (and where you put the box) is kept in `config/basescout-route.json` (in the `.minecraft` folder), so it is still there after quitting the game.
+The route (and the box's place, size and colour) is kept in `config/basescout-route.json` (in the `.minecraft` folder), so it is still there after quitting the game.
 
 ## Install
 
@@ -61,6 +61,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
+| 1.7.0 | Smaller grey box, tight around the arrow and the text. `/route gui`: handles on the box's sides to resize it (half to three times its size), and a colour wheel for its text |
 | 1.6.0 | `/route gui`: drag the box at the top of the screen wherever you want it (Reset puts it back at the top middle); the arrow in it is a bit smaller |
 | 1.5.0 | The arrow at the top of the screen is the game's own arrow (the bow's), turned towards the stop; no more angle in the text |
 | 1.4.0 | The arrow at the top of the screen is a raised, shaded green arrow that turns smoothly towards the stop (it had 8 directions), with how much to turn (`35° right`). No more line of particles |
