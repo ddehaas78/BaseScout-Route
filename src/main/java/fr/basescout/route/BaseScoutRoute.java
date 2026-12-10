@@ -13,15 +13,20 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.arguments.StringArgumentType;
-import org.lwjgl.sdl.SDLClipboard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
@@ -37,15 +42,14 @@ import net.fabricmc.loader.api.FabricLoader;
 /**
  * A route planned on the Base Scout site, in game. The site's Mod button copies the command /route paste B2o:x,z,key;...
  * (B2, then o / n / e for the dimension, then each stop: x and z in base 36 and the structure's key), short enough for
- * the chat; a route too long for it is copied as BSR1: then base64 of {"dim": 0 | -1 | 1, "stops": [[x, z, name], ...]},
- * which /route paste alone reads from the clipboard (Minecraft 26.3 runs on SDL), or from config/basescout-route.txt. The next stop shows at
+ * the chat; a route too long for it is copied as BSR1: then base64 of {"dim": 0 | -1 | 1, "stops": [[x, z, name], ...]}:
+ * /route paste alone opens a window to paste it in (no length limit there). The next stop shows at
  * the top of the screen with an arrow and its distance, a line of particles leads to it, and reaching it (10 blocks)
  * moves on to the one after. Client side only: nothing is sent to the server.
  */
 public class BaseScoutRoute implements ClientModInitializer {
 	private static final Logger LOG = LoggerFactory.getLogger("basescout_route");
 	private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("basescout-route.json");
-	private static final Path CODE_FILE = FabricLoader.getInstance().getConfigDir().resolve("basescout-route.txt");
 	private static final double ARRIVE = 10;   // blocks from a stop that count as reaching it
 	private static final String[] ARROWS = {"↑", "↗", "→", "↘", "↓", "↙", "←", "↖"};
 
@@ -72,6 +76,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static String dim = "minecraft:overworld";
 	private static boolean shown = true;
 	private static int ticks = 0;
+	private static boolean openWindow = false;   // /route paste alone: the window opens on the next tick (the chat closes first)
 
 	@Override
 	public void onInitializeClient() {
@@ -92,23 +97,29 @@ public class BaseScoutRoute implements ClientModInitializer {
 
 	// ---- commands ----
 	private static int help(FabricClientCommandSource src) {
-		src.sendFeedback(Component.literal("Base Scout Route: on the site, press Mod in the Route panel, then in the chat Ctrl+V and Enter.\n"
+		src.sendFeedback(Component.literal("Base Scout Route: on the site, press Mod in the Route panel, then in the chat Ctrl+V and Enter "
+				+ "(a long route: /route paste, then paste it in the window).\n"
 				+ "/route next, /route back: skip a stop or go back one · /route list · /route hide, /route show · /route clear"));
 		return 1;
 	}
 
 	private static int paste(FabricClientCommandSource src, String given) {
-		String raw = given;
-		if (raw == null) {   // /route paste alone: the clipboard, else config/basescout-route.txt
-			raw = SDLClipboard.SDL_GetClipboardText();
-			if (!isRoute(raw) && Files.exists(CODE_FILE)) {
-				try { raw = Files.readString(CODE_FILE, StandardCharsets.UTF_8); } catch (IOException ex) { raw = null; }
-			}
+		if (given == null) {   // /route paste alone: the window
+			openWindow = true;
+			return 1;
 		}
-		if (!isRoute(raw)) {
-			src.sendError(Component.literal("No route here: on the site, press Mod in the Route panel, then in the chat Ctrl+V and Enter."));
+		String err = load(given);
+		if (err != null) {
+			src.sendError(Component.literal(err));
 			return 0;
 		}
+		src.sendFeedback(Component.literal(loaded()));
+		return 1;
+	}
+
+	/** Reads a route code and makes it the route: null when done, else what went wrong. */
+	private static String load(String raw) {
+		if (!isRoute(raw)) return "No route here: on the site, press Mod in the Route panel, then paste it.";
 		try {
 			Route r = parse(raw);
 			STOPS.clear();
@@ -117,13 +128,15 @@ public class BaseScoutRoute implements ClientModInitializer {
 			next = 0;
 			shown = true;
 			save();
-			Stop s = r.stops().get(0);
-			src.sendFeedback(Component.literal("Route loaded: " + r.stops().size() + " stops in the " + dimName() + ". First: " + s.name() + " (" + s.x() + ", " + s.z() + ")"));
-			return 1;
+			return null;
 		} catch (RuntimeException ex) {
-			src.sendError(Component.literal("This route code could not be read. Copy it again with the site's Mod button."));
-			return 0;
+			return "This route code could not be read. Type /route paste alone and paste it in the window (Ctrl+V).";
 		}
+	}
+
+	private static String loaded() {
+		Stop s = STOPS.get(0);
+		return "Route loaded: " + STOPS.size() + " stops in the " + dimName() + ". First: " + s.name() + " (" + s.x() + ", " + s.z() + ")";
 	}
 
 	private static String code(String raw) {   // the code alone, even if the whole command was pasted after /route paste
@@ -210,6 +223,10 @@ public class BaseScoutRoute implements ClientModInitializer {
 
 	/** Reaching the stop moves on to the next one; every quarter second, particles from the player towards it. */
 	private static void tick(Minecraft mc) {
+		if (openWindow) {
+			openWindow = false;
+			mc.gui.setScreen(new PasteScreen());
+		}
 		if (!shown || mc.player == null || mc.level == null || next >= STOPS.size() || !inDim(mc)) return;
 		Stop s = STOPS.get(next);
 		double px = mc.player.getX(), pz = mc.player.getZ(), dx = s.x() + 0.5 - px, dz = s.z() + 0.5 - pz, d = Math.hypot(dx, dz);
@@ -248,6 +265,56 @@ public class BaseScoutRoute implements ClientModInitializer {
 		int w = mc.font.width(text), x = (graphics.guiWidth() - w) / 2, y = 4;
 		graphics.fill(x - 4, y - 3, x + w + 4, y + 11, 0x90000000);
 		graphics.text(mc.font, text, x, y, 0xFFFFFF55);
+	}
+
+	/** /route paste alone: a box to paste a code of any length in (the chat stops at 256 characters). */
+	static class PasteScreen extends Screen {
+		private String text = "";
+		private String error = null;
+
+		PasteScreen() {
+			super(Component.literal("Base Scout Route"));
+		}
+
+		@Override
+		protected void init() {
+			int w = Math.min(320, this.width - 40), x = (this.width - w) / 2, y = this.height / 2 - 10;
+			EditBox input = new EditBox(this.font, x, y, w, 20, Component.literal("Route code"));
+			input.setMaxLength(100000);
+			input.setValue(text);
+			input.setResponder(v -> {
+				text = v;
+				error = null;
+			});
+			this.addRenderableWidget(input);
+			this.addRenderableWidget(Button.builder(Component.literal("Load the route"), b -> submit()).pos(x, y + 28).size(w / 2 - 2, 20).build());
+			this.addRenderableWidget(Button.builder(CommonComponents.GUI_CANCEL, b -> this.onClose()).pos(x + w / 2 + 2, y + 28).size(w / 2 - 2, 20).build());
+			this.setFocused(input);
+		}
+
+		@Override
+		public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+			super.extractRenderState(graphics, mouseX, mouseY, delta);
+			graphics.centeredText(this.font, "Paste the route copied on the site (Ctrl+V), then Enter", this.width / 2, this.height / 2 - 28, 0xFFFFFFFF);
+			if (error != null) graphics.centeredText(this.font, error, this.width / 2, this.height / 2 + 46, 0xFFFF5555);
+		}
+
+		@Override
+		public boolean keyPressed(KeyEvent event) {
+			if (event.key() == InputConstants.KEY_RETURN) {
+				submit();
+				return true;
+			}
+			return super.keyPressed(event);
+		}
+
+		private void submit() {
+			error = load(text);
+			if (error != null) return;
+			Minecraft mc = Minecraft.getInstance();
+			if (mc.player != null) mc.player.sendSystemMessage(Component.literal(loaded()));
+			this.onClose();
+		}
 	}
 
 	// ---- kept between sessions: config/basescout-route.json ----
