@@ -15,7 +15,7 @@ A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base S
 
    ![The window that /route paste opens](docs/window.png)
 
-3. The next stop shows at the top of the screen: the game's arrow (the bow's) turning smoothly towards it as you look around, its number, its name and how far it is.
+3. The next stop shows at the top of the screen (or wherever you put it with `/route gui`): the game's arrow (the bow's) turning smoothly towards it as you look around, its number, its name and how far it is.
 
    ![The next stop at the top of the screen](docs/hud.png)
 
@@ -33,11 +33,12 @@ A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base S
 | `/route list` | Lists every stop in the chat: the ones done in grey (✔), the next one in yellow (➜) with how far it is, the others with the length of each leg (+695). |
 | `/route hide` | Hides the top of the screen. |
 | `/route show` | Shows them again. |
+| `/route gui` | Opens a window to move the box at the top of the screen: drag it with the mouse wherever you want it, **Reset** puts it back at the top middle, **Done** or Esc closes. Its place is kept. |
 | `/route clear` | Deletes the route. |
 
 ![/route list in the chat](docs/list.png)
 
-The route is kept in `config/basescout-route.json` (in the `.minecraft` folder), so it is still there after quitting the game.
+The route (and where you put the box) is kept in `config/basescout-route.json` (in the `.minecraft` folder), so it is still there after quitting the game.
 
 ## Install
 
@@ -60,6 +61,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
+| 1.6.0 | `/route gui`: drag the box at the top of the screen wherever you want it (Reset puts it back at the top middle); the arrow in it is a bit smaller |
 | 1.5.0 | The arrow at the top of the screen is the game's own arrow (the bow's), turned towards the stop; no more angle in the text |
 | 1.4.0 | The arrow at the top of the screen is a raised, shaded green arrow that turns smoothly towards the stop (it had 8 directions), with how much to turn (`35° right`). No more line of particles |
 | 1.3.0 | Blue flames instead of small white particles, on top of the ground along the way (they were at chest height, under the ground on a slope). `/route list` and the messages in colour: done, next, the others, each leg's length |

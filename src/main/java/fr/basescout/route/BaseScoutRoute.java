@@ -25,6 +25,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.CommonComponents;
@@ -47,7 +48,8 @@ import net.fabricmc.loader.api.FabricLoader;
  * the chat; a route too long for it is copied as BSR1: then base64 of {"dim": 0 | -1 | 1, "stops": [[x, z, name], ...]}:
  * /route paste alone opens a window to paste it in (no length limit there). The next stop shows at
  * the top of the screen with the game's arrow turned towards it and its distance, and reaching it (10 blocks)
- * moves on to the one after. Client side only: nothing is sent to the server.
+ * moves on to the one after. /route gui moves that box anywhere on the screen (dragged with the mouse).
+ * Client side only: nothing is sent to the server.
  */
 public class BaseScoutRoute implements ClientModInitializer {
 	private static final Logger LOG = LoggerFactory.getLogger("basescout_route");
@@ -76,7 +78,10 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static int next = 0;   // the stop to go to
 	private static String dim = "minecraft:overworld";
 	private static boolean shown = true;
-	private static boolean openWindow = false;   // /route paste alone: the window opens on the next tick (the chat closes first)
+	private static Screen pending = null;   // /route paste alone, /route gui: the window opens on the next tick (the chat closes first)
+	private static float hudX = -1, hudY = -1;   // where the box is: its middle across and its top, as parts of the screen (-1: top middle)
+	private static int boxL, boxT, boxW, boxH;   // the box as last drawn (gui pixels), to grab it in /route gui
+	private static long editFrame = 0;   // last frame /route gui drew the box: the HUD leaves it to the window then
 
 	@Override
 	public void onInitializeClient() {
@@ -90,6 +95,10 @@ public class BaseScoutRoute implements ClientModInitializer {
 						.then(ClientCommands.literal("list").executes(c -> list(c.getSource())))
 						.then(ClientCommands.literal("hide").executes(c -> show(c.getSource(), false)))
 						.then(ClientCommands.literal("show").executes(c -> show(c.getSource(), true)))
+						.then(ClientCommands.literal("gui").executes(c -> {
+							pending = new MoveScreen();
+							return 1;
+						}))
 						.then(ClientCommands.literal("clear").executes(c -> clear(c.getSource())))));
 		ClientTickEvents.END_CLIENT_TICK.register(BaseScoutRoute::tick);
 		HudElementRegistry.attachElementAfter(VanillaHudElements.BOSS_BAR, Identifier.fromNamespaceAndPath("basescout_route", "next_stop"), BaseScoutRoute::hud);
@@ -99,13 +108,13 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static int help(FabricClientCommandSource src) {
 		src.sendFeedback(Component.literal("Base Scout Route: on the site, press Mod in the Route panel, then in the chat Ctrl+V and Enter "
 				+ "(a long route: /route paste, then paste it in the window).\n"
-				+ "/route next, /route back: skip a stop or go back one · /route list · /route hide, /route show · /route clear"));
+				+ "/route next, /route back: skip a stop or go back one · /route list · /route hide, /route show · /route gui: move the box · /route clear"));
 		return 1;
 	}
 
 	private static int paste(FabricClientCommandSource src, String given) {
 		if (given == null) {   // /route paste alone: the window
-			openWindow = true;
+			pending = new PasteScreen();
 			return 1;
 		}
 		String err = load(given);
@@ -248,9 +257,9 @@ public class BaseScoutRoute implements ClientModInitializer {
 
 	/** Reaching the stop (10 blocks) moves on to the next one. */
 	private static void tick(Minecraft mc) {
-		if (openWindow) {
-			openWindow = false;
-			mc.gui.setScreen(new PasteScreen());
+		if (pending != null) {
+			mc.gui.setScreen(pending);
+			pending = null;
 		}
 		if (!shown || mc.player == null || mc.level == null || next >= STOPS.size() || !inDim(mc)) return;
 		Stop s = STOPS.get(next);
@@ -266,13 +275,22 @@ public class BaseScoutRoute implements ClientModInitializer {
 		}
 	}
 
-	/** Top of the screen: the game's arrow turned towards the stop (as you face), its number, name and distance. */
+	/** Top of the screen (or where /route gui put it): the game's arrow turned towards the stop (as you face), its number, name and distance. */
 	private static void hud(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
+		if (System.currentTimeMillis() - editFrame > 250) box(graphics, false);   // while /route gui is open, its window draws the box
+	}
+
+	private static void box(GuiGraphicsExtractor graphics, boolean edit) {
 		Minecraft mc = Minecraft.getInstance();
-		if (!shown || STOPS.isEmpty() || mc.player == null || mc.level == null) return;
+		if (mc.player == null || mc.level == null) return;
+		boolean live = shown && !STOPS.isEmpty();
+		if (!live && !edit) return;
 		String text;
 		double rel = Double.NaN;   // degrees to turn, positive: to the right
-		if (next >= STOPS.size()) {
+		if (!live) {   // /route gui without a route: an example to place
+			text = "1/3  Village · 250 blocks";
+			rel = 0;
+		} else if (next >= STOPS.size()) {
 			text = "Route done (" + STOPS.size() + " stops)";
 		} else if (!inDim(mc)) {
 			text = "Route: go to the " + dimName();
@@ -284,14 +302,26 @@ public class BaseScoutRoute implements ClientModInitializer {
 			text = (next + 1) + "/" + STOPS.size() + "  " + s.name() + " · " + Math.round(Math.hypot(dx, dz)) + " blocks";
 		}
 		boolean nav = !Double.isNaN(rel);
-		int icon = nav ? 26 : 0, w = mc.font.width(text) + icon, x = (graphics.guiWidth() - w) / 2;
+		int icon = nav ? 22 : 0, bw = mc.font.width(text) + icon + 8, bh = nav ? 22 : 14, gw = graphics.guiWidth(), gh = graphics.guiHeight();
+		int left = hudX < 0 ? (gw - bw) / 2 : Math.round(hudX * gw - bw / 2f), top = hudX < 0 ? (nav ? 2 : 1) : Math.round(hudY * gh);
+		left = Math.max(0, Math.min(gw - bw, left));   // always whole on the screen
+		top = Math.max(0, Math.min(gh - bh, top));
+		boxL = left;
+		boxT = top;
+		boxW = bw;
+		boxH = bh;
+		graphics.fill(left, top, left + bw, top + bh, 0x90000000);
 		if (nav) {
-			graphics.fill(x - 4, 2, x + w + 4, 28, 0x90000000);
-			arrow(graphics, x + 11, 15, (float) Math.toRadians(rel));
-			graphics.text(mc.font, text, x + icon, 11, 0xFFFFFF55);
+			arrow(graphics, left + 13, top + 11, (float) Math.toRadians(rel));
+			graphics.text(mc.font, text, left + 4 + icon, top + 7, 0xFFFFFF55);
 		} else {
-			graphics.fill(x - 4, 1, x + w + 4, 15, 0x90000000);
-			graphics.text(mc.font, text, x, 4, 0xFFFFFF55);
+			graphics.text(mc.font, text, left + 4, top + 3, 0xFFFFFF55);
+		}
+		if (edit) {   // a yellow frame: it can be grabbed
+			graphics.fill(left - 1, top - 1, left + bw + 1, top, 0xFFFFFF55);
+			graphics.fill(left - 1, top + bh, left + bw + 1, top + bh + 1, 0xFFFFFF55);
+			graphics.fill(left - 1, top, left, top + bh, 0xFFFFFF55);
+			graphics.fill(left + bw, top, left + bw + 1, top + bh, 0xFFFFFF55);
 		}
 	}
 
@@ -302,9 +332,77 @@ public class BaseScoutRoute implements ClientModInitializer {
 		graphics.pose().pushMatrix();
 		graphics.pose().translate(cx, cy);
 		graphics.pose().rotate(angle - (float) Math.toRadians(45));
-		graphics.pose().scale(1.25f);
 		graphics.blit(RenderPipelines.GUI_TEXTURED, ARROW, -8, -8, 0.0F, 0.0F, 16, 16, 16, 16);
 		graphics.pose().popMatrix();
+	}
+
+	/** /route gui: drag the box at the top of the screen anywhere; Reset puts it back at the top middle. */
+	static class MoveScreen extends Screen {
+		private boolean dragging = false;
+		private double grabX, grabY;
+
+		MoveScreen() {
+			super(Component.literal("Base Scout Route"));
+		}
+
+		@Override
+		protected void init() {
+			int y = this.height / 2 + 4;
+			this.addRenderableWidget(Button.builder(Component.literal("Reset"), b -> {
+				hudX = -1;
+				hudY = -1;
+				save();
+			}).pos(this.width / 2 - 102, y).size(100, 20).build());
+			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).pos(this.width / 2 + 2, y).size(100, 20).build());
+		}
+
+		@Override
+		public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+			// nothing: the game stays visible, to see where the box goes
+		}
+
+		@Override
+		public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+			super.extractRenderState(graphics, mouseX, mouseY, delta);
+			graphics.centeredText(this.font, "Drag the route box with the mouse, wherever you want it", this.width / 2, this.height / 2 - 26, 0xFFFFFFFF);
+			graphics.centeredText(this.font, "Reset puts it back at the top · Done or Esc to close", this.width / 2, this.height / 2 - 14, 0xFFAAAAAA);
+			editFrame = System.currentTimeMillis();
+			box(graphics, true);
+		}
+
+		@Override
+		public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+			if (super.mouseClicked(event, doubleClick)) return true;
+			if (event.x() < boxL || event.x() > boxL + boxW || event.y() < boxT || event.y() > boxT + boxH) return false;
+			dragging = true;
+			grabX = event.x() - boxL;
+			grabY = event.y() - boxT;
+			return true;
+		}
+
+		@Override
+		public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+			if (!dragging) return super.mouseDragged(event, dx, dy);
+			double left = Math.max(0, Math.min(this.width - boxW, event.x() - grabX)), top = Math.max(0, Math.min(this.height - boxH, event.y() - grabY));
+			hudX = (float) ((left + boxW / 2.0) / this.width);
+			hudY = (float) (top / this.height);
+			return true;
+		}
+
+		@Override
+		public boolean mouseReleased(MouseButtonEvent event) {
+			if (!dragging) return super.mouseReleased(event);
+			dragging = false;
+			save();
+			return true;
+		}
+
+		@Override
+		public void onClose() {
+			editFrame = 0;
+			save();
+			super.onClose();
+		}
 	}
 
 	/** /route paste alone: a box to paste a code of any length in (the chat stops at 256 characters). */
@@ -363,6 +461,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 		o.addProperty("dim", dim);
 		o.addProperty("next", next);
 		o.addProperty("shown", shown);
+		o.addProperty("hudX", hudX);
+		o.addProperty("hudY", hudY);
 		JsonArray a = new JsonArray();
 		for (Stop s : STOPS) {
 			JsonArray e = new JsonArray();
@@ -383,6 +483,10 @@ public class BaseScoutRoute implements ClientModInitializer {
 		if (!Files.exists(FILE)) return;
 		try {
 			JsonObject o = JsonParser.parseString(Files.readString(FILE, StandardCharsets.UTF_8)).getAsJsonObject();
+			if (o.has("hudX") && o.has("hudY")) {   // 1.6.0 and later
+				hudX = o.get("hudX").getAsFloat();
+				hudY = o.get("hudY").getAsFloat();
+			}
 			for (JsonElement e : o.getAsJsonArray("stops")) {
 				JsonArray a = e.getAsJsonArray();
 				STOPS.add(new Stop(a.get(0).getAsInt(), a.get(1).getAsInt(), a.get(2).getAsString()));
