@@ -8,7 +8,7 @@ A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base S
 
 1. On the site, plan a route on the Seed map (or the Spot finder map), then press **Mod** in the Route panel (not **Copy**, which copies the route as text to read).
 
-   <!-- ![A route planned on the site](docs/site-mod.png) -->
+   ![A route planned on the site, with the Mod button in the Route panel](docs/site-mod.png)
 
 2. In game, open the chat, paste (Ctrl+V) and press Enter: what the site copied is the whole command `/route paste B2…`.
    A long route (more than about 16 stops: the chat stops at 256 characters) is copied as a long code instead: type `/route paste`, a window opens, paste the code in it (Ctrl+V) and press Enter.
@@ -35,7 +35,7 @@ A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base S
 | `/route show` | Shows them again. |
 | `/route clear` | Deletes the route. |
 
-<!-- ![/route list in the chat](docs/list.png) -->
+![/route list in the chat](docs/list.png)
 
 The route is kept in `config/basescout-route.json` (in the `.minecraft` folder), so it is still there after quitting the game.
 
