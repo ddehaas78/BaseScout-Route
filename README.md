@@ -61,7 +61,8 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
-| 1.7.0 | Smaller arrow, and a smaller grey box, tight around the arrow and the text. `/route gui`: handles on the box's sides to resize it (half to three times its size), and a colour wheel for its text |
+| 1.7.1 | Smaller arrow |
+| 1.7.0 | Smaller grey box, tight around the arrow and the text. `/route gui`: handles on the box's sides to resize it (half to three times its size), and a colour wheel for its text |
 | 1.6.0 | `/route gui`: drag the box at the top of the screen wherever you want it (Reset puts it back at the top middle); the arrow in it is a bit smaller |
 | 1.5.0 | The arrow at the top of the screen is the game's own arrow (the bow's), turned towards the stop; no more angle in the text |
 | 1.4.0 | The arrow at the top of the screen is a raised, shaded green arrow that turns smoothly towards the stop (it had 8 directions), with how much to turn (`35° right`). No more line of particles |
