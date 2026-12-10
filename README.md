@@ -12,7 +12,7 @@ The code: `BSR1:` then base64 of `{"dim": 0 | -1 | 1, "stops": [[x, z, name], â€
 
 ## Install
 
-Fabric Loader 0.20.1 or newer and Fabric API for 26.3, then the mod's `.jar` in `mods/`. The mod only shows things on your screen and sends nothing to the server; check that the server you play on allows waypoint mods.
+Fabric Loader 0.19.3 or newer (the same as Fabric API for 26.3) and Fabric API for 26.3, then the mod's `.jar` in `mods/`. The mod only shows things on your screen and sends nothing to the server; check that the server you play on allows waypoint mods.
 
 ## Build
 
@@ -25,4 +25,5 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Minec
 
 | Version | Changes |
 |---|---|
+| 1.0.1 | Runs with Fabric Loader 0.19.3 or newer, like Fabric API 26.3 (1.0.0 asked for 0.20.1) |
 | 1.0.0 | `/route paste`, the next stop on screen, a line of particles, `next` / `back` / `list` / `hide` / `show` / `clear` |
