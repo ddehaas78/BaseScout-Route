@@ -1,0 +1,28 @@
+# Base Scout Route
+
+A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base Scout](https://github.com/ddehaas78/Base-Scout) site shows in game.
+
+1. On the site, plan a route on the Seed map (or the Spot finder map), then press **Mod** in the Route panel: a code is copied (`BSR1:` then the stops, their names in the site's language).
+2. In game, type `/route paste`. The next stop shows at the top of the screen (an arrow as you face, its number, name and distance) and a line of particles leads to it. Within 10 blocks of it, the route moves on to the next one.
+3. `/route next` and `/route back` skip a stop or go back one, `/route list` lists them, `/route hide` / `/route show`, `/route clear`. The route is kept in `config/basescout-route.json`.
+
+If the clipboard can't be read, paste the code into `config/basescout-route.txt` (in the `.minecraft` folder) and type `/route paste` again.
+
+The code: `BSR1:` then base64 of `{"dim": 0 | -1 | 1, "stops": [[x, z, name], …]}` (0 Overworld, -1 Nether, 1 End).
+
+## Install
+
+Fabric Loader 0.20.1 or newer and Fabric API for 26.3, then the mod's `.jar` in `mods/`. The mod only shows things on your screen and sends nothing to the server; check that the server you play on allows waypoint mods.
+
+## Build
+
+- **On GitHub**: `.github/workflows/build.yml` builds it on every push. Open the repository's **Actions** tab, then the latest **Build** run: the `.jar` is under **Artifacts**.
+- **On a computer with Java 25**: `gradlew build` (Windows) or `./gradlew build`; the `.jar` lands in `build/libs/`.
+
+Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Minecraft 26.3 runs on SDL, so the clipboard is read with LWJGL's `SDLClipboard`. Everything is in `src/main/java/fr/basescout/route/BaseScoutRoute.java`.
+
+## Versions
+
+| Version | Changes |
+|---|---|
+| 1.0.0 | `/route paste`, the next stop on screen, a line of particles, `next` / `back` / `list` / `hide` / `show` / `clear` |

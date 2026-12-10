@@ -1,0 +1,22 @@
+{
+	"schemaVersion": 1,
+	"id": "basescout_route",
+	"version": "${version}",
+	"name": "Base Scout Route",
+	"description": "A route planned on the Base Scout site, in game: the next stop on screen and a line of particles leading to it. Copy the code with the Mod button of the site's Route panel, then type /route paste.",
+	"authors": ["ddehaas78"],
+	"contact": {
+		"homepage": "https://github.com/ddehaas78/Base-Scout",
+		"sources": "https://github.com/ddehaas78/Base-Scout"
+	},
+	"environment": "client",
+	"entrypoints": {
+		"client": ["fr.basescout.route.BaseScoutRoute"]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.3",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}

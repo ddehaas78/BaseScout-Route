@@ -1,0 +1,12 @@
+# Gradle and the built mod
+.gradle/
+build/
+# a test game started by Loom (gradlew runClient)
+run/
+# editors
+.idea/
+*.iml
+.vscode/
+Thumbs.db
+desktop.ini
+.DS_Store
