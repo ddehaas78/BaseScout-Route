@@ -347,6 +347,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		graphics.pose().pushMatrix();
 		graphics.pose().translate(cx, cy);
 		graphics.pose().rotate(angle - (float) Math.toRadians(45));
+		graphics.pose().scale(0.75f);   // a bit smaller than the item (16 x 16 → 12 x 12)
 		graphics.blit(RenderPipelines.GUI_TEXTURED, ARROW, -8, -8, 0.0F, 0.0F, 16, 16, 16, 16);
 		graphics.pose().popMatrix();
 	}
