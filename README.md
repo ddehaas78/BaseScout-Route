@@ -1,32 +1,66 @@
 # Base Scout Route
 
-A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base Scout](https://github.com/ddehaas78/Base-Scout) site shows in game.
+A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base Scout](https://github.com/ddehaas78/Base-Scout) site shows in game. The next stop is at the top of the screen, a line of blue flames leads to it, and reaching it moves on to the next one.
 
-1. On the site, plan a route on the Seed map (or the Spot finder map), then press **Mod** in the Route panel: the command `/route paste B2…` is copied.
-2. In game, open the chat, paste it (Ctrl+V) and press Enter. The next stop shows at the top of the screen (an arrow as you face, its number, name and distance) and a line of particles leads to it. Within 10 blocks of it, the route moves on to the next one.
-3. `/route next` and `/route back` skip a stop or go back one, `/route list` lists them, `/route hide` / `/route show`, `/route clear`. The route is kept in `config/basescout-route.json`.
+**Download**: the `.jar` of each version is on the [Releases](https://github.com/ddehaas78/BaseScout-Route/releases) page.
 
-A route too long for the chat (256 characters, about 16 stops) is copied as a long code instead: type `/route paste` alone, a window opens, paste the code in it (Ctrl+V) and press Enter. The window takes any code, short or long, of any length.
+## How to use it
 
-The codes:
-- short, for the chat: `B2` + `o` / `n` / `e` (Overworld, Nether, End) + `:` + the stops `x,z,key` separated by `;`, x and z in base 36, `key` the site's structure key (none for a point of the map). The names shown in game come from the keys (English).
-- long: `BSR1:` then base64 of `{"dim": 0 | -1 | 1, "stops": [[x, z, name], …]}`, names in the site's language.
+1. On the site, plan a route on the Seed map (or the Spot finder map), then press **Mod** in the Route panel (not **Copy**, which copies the route as text to read).
+
+   <!-- ![A route planned on the site](docs/site-mod.png) -->
+
+2. In game, open the chat, paste (Ctrl+V) and press Enter: what the site copied is the whole command `/route paste B2…`.
+   A long route (more than about 16 stops: the chat stops at 256 characters) is copied as a long code instead: type `/route paste`, a window opens, paste the code in it (Ctrl+V) and press Enter.
+
+   ![The window that /route paste opens](docs/window.png)
+
+3. The next stop shows at the top of the screen: an arrow towards it (as you face), its number, its name and how far it is. A line of blue flames leads to it over the next 30 blocks, on top of the ground (up hills, down slopes); flying or underground, it stays at your height. If you see none, check **Options → Video Settings → Particles** (All).
+
+   ![The next stop at the top of the screen](docs/hud.png)
+   <!-- ![The line of blue flames](docs/particles.png) -->
+
+4. Within 10 blocks of a stop (across, the height doesn't count), the route moves on to the next one, with a message in the chat. At the last one: "Route done!". In another dimension than the route's, the top of the screen says where to go.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `/route` | Shows the help. |
+| `/route paste` | Opens a window to paste a route code in (any length), then Enter or **Load the route**. |
+| `/route paste <code>` | Loads the route at once. This is what the site's **Mod** button copies for a route that fits in the chat. |
+| `/route next` | Skips the stop: goes on to the next one. |
+| `/route back` | Goes back to the stop before. |
+| `/route list` | Lists every stop in the chat: the ones done in grey (✔), the next one in yellow (➜) with how far it is, the others with the length of each leg (+695). |
+| `/route hide` | Hides the top of the screen and the particles. |
+| `/route show` | Shows them again. |
+| `/route clear` | Deletes the route. |
+
+<!-- ![/route list in the chat](docs/list.png) -->
+
+The route is kept in `config/basescout-route.json` (in the `.minecraft` folder), so it is still there after quitting the game.
 
 ## Install
 
-Fabric Loader 0.19.3 or newer (the same as Fabric API for 26.3) and Fabric API for 26.3, then the mod's `.jar` in `mods/`. The mod only shows things on your screen and sends nothing to the server; check that the server you play on allows waypoint mods.
+Fabric Loader 0.19.3 or newer (the same as Fabric API for 26.3) and Fabric API for 26.3, then the mod's `.jar` in `.minecraft/mods/`. The mod only shows things on your screen and sends nothing to the server; check that the server you play on allows waypoint mods.
+
+## The codes
+
+- short, for the chat: `B2` + `o` / `n` / `e` (Overworld, Nether, End) + `:` + the stops `x,z,key` separated by `;`, x and z in base 36, `key` the site's structure key (none for a point of the map). The names shown in game come from the keys (English).
+- long: `BSR1:` then base64 of `{"dim": 0 | -1 | 1, "stops": [[x, z, name], …]}`, names in the site's language.
 
 ## Build
 
-- **On GitHub**: `.github/workflows/build.yml` builds it on every push. Open the repository's **Actions** tab, then the latest **Build** run: the `.jar` is under **Artifacts**.
+- **On GitHub**: `.github/workflows/build.yml` builds it on every push (the `.jar` is under **Artifacts** in the **Actions** tab). Pushing a tag such as `v1.3.0` (the same number as `version=` in `gradle.properties`) also publishes it on the Releases page.
 - **On a computer with Java 25**: `gradlew build` (Windows) or `./gradlew build`; the `.jar` lands in `build/libs/`.
 
-Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Everything is in `src/main/java/fr/basescout/route/BaseScoutRoute.java`.
+Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Everything is in `src/main/java/fr/basescout/route/BaseScoutRoute.java`; the screenshots of this page are in `docs/`.
 
 ## Versions
 
 | Version | Changes |
 |---|---|
+| 1.3.0 | Blue flames instead of small white particles, on top of the ground along the way (they were at chest height, under the ground on a slope). `/route list` and the messages in colour: done, next, the others, each leg's length |
 | 1.2.0 | `/route paste` alone opens a window to paste a code of any length (the chat stops at 256 characters); the clipboard and `basescout-route.txt` are no longer read |
 | 1.1.0 | `/route paste` followed by the code: the site's Mod button copies the whole command, to paste in the chat. Short code `B2…` (names in English) |
 | 1.0.1 | Runs with Fabric Loader 0.19.3 or newer, like Fabric API 26.3 (1.0.0 asked for 0.20.1) |

@@ -25,10 +25,14 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.levelgen.Heightmap;
 
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -113,7 +117,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			src.sendError(Component.literal(err));
 			return 0;
 		}
-		src.sendFeedback(Component.literal(loaded()));
+		src.sendFeedback(loaded());
 		return 1;
 	}
 
@@ -134,9 +138,12 @@ public class BaseScoutRoute implements ClientModInitializer {
 		}
 	}
 
-	private static String loaded() {
+	private static Component loaded() {
 		Stop s = STOPS.get(0);
-		return "Route loaded: " + STOPS.size() + " stops in the " + dimName() + ". First: " + s.name() + " (" + s.x() + ", " + s.z() + ")";
+		return Component.literal("Route loaded: ").withStyle(ChatFormatting.GREEN)
+				.append(Component.literal(STOPS.size() + " stops in the " + dimName() + ". First: ").withStyle(ChatFormatting.GRAY))
+				.append(Component.literal(s.name()).withStyle(ChatFormatting.YELLOW))
+				.append(Component.literal("  " + s.x() + ", " + s.z()).withStyle(ChatFormatting.AQUA));
 	}
 
 	private static String code(String raw) {   // the code alone, even if the whole command was pasted after /route paste
@@ -183,13 +190,35 @@ public class BaseScoutRoute implements ClientModInitializer {
 
 	private static int list(FabricClientCommandSource src) {
 		if (STOPS.isEmpty()) return none(src);
-		StringBuilder b = new StringBuilder("Route (" + dimName() + "):");
+		long total = 0;
+		for (int i = 1; i < STOPS.size(); i++) total += leg(i);
+		MutableComponent m = Component.literal("Route").withStyle(ChatFormatting.GOLD)
+				.append(Component.literal(" · " + dimName() + " · " + STOPS.size() + " stops · " + total + " blocks").withStyle(ChatFormatting.GRAY));
+		Minecraft mc = Minecraft.getInstance();
 		for (int i = 0; i < STOPS.size(); i++) {
 			Stop s = STOPS.get(i);
-			b.append('\n').append(i < next ? "✔ " : i == next ? "➜ " : "   ").append(i + 1).append(". ").append(s.name()).append("  ").append(s.x()).append(", ").append(s.z());
+			m.append(Component.literal("\n"));
+			if (i < next) {   // done
+				m.append(Component.literal(" ✔ " + (i + 1) + ". " + s.name() + "  " + s.x() + ", " + s.z()).withStyle(ChatFormatting.DARK_GRAY));
+				continue;
+			}
+			boolean here = i == next;
+			m.append(Component.literal(here ? " ➜ " : "    ").withStyle(ChatFormatting.YELLOW))
+					.append(Component.literal((i + 1) + ". ").withStyle(ChatFormatting.GRAY))
+					.append(Component.literal(s.name()).withStyle(here ? ChatFormatting.YELLOW : ChatFormatting.WHITE))
+					.append(Component.literal("  " + s.x() + ", " + s.z()).withStyle(ChatFormatting.AQUA));
+			String extra = here && mc.player != null
+					? "  · " + Math.round(Math.hypot(s.x() + 0.5 - mc.player.getX(), s.z() + 0.5 - mc.player.getZ())) + " blocks away"
+					: i > 0 ? "  +" + leg(i) : "";
+			m.append(Component.literal(extra).withStyle(ChatFormatting.GRAY));
 		}
-		src.sendFeedback(Component.literal(b.toString()));
+		src.sendFeedback(m);
 		return 1;
+	}
+
+	private static long leg(int i) {   // blocks from the stop before
+		Stop a = STOPS.get(i - 1), b = STOPS.get(i);
+		return Math.round(Math.hypot(b.x() - a.x(), b.z() - a.z()));
 	}
 
 	private static int show(FabricClientCommandSource src, boolean on) {
@@ -221,7 +250,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		return dim.endsWith("the_nether") ? "Nether" : dim.endsWith("the_end") ? "End" : "Overworld";
 	}
 
-	/** Reaching the stop moves on to the next one; every quarter second, particles from the player towards it. */
+	/** Reaching the stop moves on to the next one; 5 times a second, blue flames from the player towards it, on the ground. */
 	private static void tick(Minecraft mc) {
 		if (openWindow) {
 			openWindow = false;
@@ -233,15 +262,20 @@ public class BaseScoutRoute implements ClientModInitializer {
 		if (d < ARRIVE) {
 			next++;
 			save();
-			mc.player.sendSystemMessage(Component.literal(next < STOPS.size()
-					? "Reached " + s.name() + ". Next: " + STOPS.get(next).name()
-					: "Reached " + s.name() + ". Route done!"));
+			MutableComponent msg = Component.literal("✔ Reached ").withStyle(ChatFormatting.GREEN).append(Component.literal(s.name()).withStyle(ChatFormatting.WHITE));
+			mc.player.sendSystemMessage(next < STOPS.size()
+					? msg.append(Component.literal(". Next: ").withStyle(ChatFormatting.GRAY)).append(Component.literal(STOPS.get(next).name()).withStyle(ChatFormatting.YELLOW))
+					: msg.append(Component.literal(". Route done!").withStyle(ChatFormatting.GOLD)));
 			return;
 		}
-		if (++ticks % 5 != 0) return;
-		double ux = dx / d, uz = dz / d, y = mc.player.getY() + 1.2;
-		for (double i = 2; i <= Math.min(30, d); i += 1.5) {
-			mc.level.addParticle(ParticleTypes.END_ROD, px + ux * i, y, pz + uz * i, 0, 0, 0);
+		if (++ticks % 4 != 0) return;
+		double ux = dx / d, uz = dz / d, py = mc.player.getY();
+		for (double i = 2; i <= Math.min(32, d); i += 1.5) {
+			double x = px + ux * i, z = pz + uz * i;
+			// on top of the ground there (up a hill, down a slope); flying, underground or not loaded: at the player's height
+			int top = mc.level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, new BlockPos((int) Math.floor(x), 0, (int) Math.floor(z))).getY();
+			double y = top > py - 8 && top < py + 12 ? top + 0.4 : py + 1.2;
+			mc.level.addParticle(ParticleTypes.SOUL_FIRE_FLAME, x, y, z, 0, 0, 0);
 		}
 	}
 
@@ -312,7 +346,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			error = load(text);
 			if (error != null) return;
 			Minecraft mc = Minecraft.getInstance();
-			if (mc.player != null) mc.player.sendSystemMessage(Component.literal(loaded()));
+			if (mc.player != null) mc.player.sendSystemMessage(loaded());
 			this.onClose();
 		}
 	}
