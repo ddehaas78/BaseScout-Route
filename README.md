@@ -1,6 +1,6 @@
 # Base Scout Route
 
-A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base Scout](https://github.com/ddehaas78/Base-Scout) site shows in game. The next stop is at the top of the screen, a line of blue flames leads to it, and reaching it moves on to the next one.
+A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base Scout](https://github.com/ddehaas78/Base-Scout) site shows in game. The next stop is at the top of the screen with an arrow that turns towards it, and reaching it moves on to the next one.
 
 **Download**: the `.jar` of each version is on the [Releases](https://github.com/ddehaas78/BaseScout-Route/releases) page.
 
@@ -15,10 +15,9 @@ A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base S
 
    ![The window that /route paste opens](docs/window.png)
 
-3. The next stop shows at the top of the screen: an arrow towards it (as you face), its number, its name and how far it is. A line of blue flames leads to it over the next 30 blocks, on top of the ground (up hills, down slopes); flying or underground, it stays at your height. If you see none, check **Options → Video Settings → Particles** (All).
+3. The next stop shows at the top of the screen: a raised green arrow that turns smoothly towards it as you look around, its number, its name, how far it is and how much to turn (`35° right`, `ahead`, `behind you`).
 
    ![The next stop at the top of the screen](docs/hud.png)
-   <!-- ![The line of blue flames](docs/particles.png) -->
 
 4. Within 10 blocks of a stop (across, the height doesn't count), the route moves on to the next one, with a message in the chat. At the last one: "Route done!". In another dimension than the route's, the top of the screen says where to go.
 
@@ -32,7 +31,7 @@ A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base S
 | `/route next` | Skips the stop: goes on to the next one. |
 | `/route back` | Goes back to the stop before. |
 | `/route list` | Lists every stop in the chat: the ones done in grey (✔), the next one in yellow (➜) with how far it is, the others with the length of each leg (+695). |
-| `/route hide` | Hides the top of the screen and the particles. |
+| `/route hide` | Hides the top of the screen. |
 | `/route show` | Shows them again. |
 | `/route clear` | Deletes the route. |
 
@@ -60,6 +59,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
+| 1.4.0 | The arrow at the top of the screen is a raised, shaded green arrow that turns smoothly towards the stop (it had 8 directions), with how much to turn (`35° right`). No more line of particles |
 | 1.3.0 | Blue flames instead of small white particles, on top of the ground along the way (they were at chest height, under the ground on a slope). `/route list` and the messages in colour: done, next, the others, each leg's length |
 | 1.2.0 | `/route paste` alone opens a window to paste a code of any length (the chat stops at 256 characters); the clipboard and `basescout-route.txt` are no longer read |
 | 1.1.0 | `/route paste` followed by the code: the site's Mod button copies the whole command, to paste in the chat. Short code `B2…` (names in English) |

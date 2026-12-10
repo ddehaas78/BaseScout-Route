@@ -26,13 +26,10 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.ChatFormatting;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.Identifier;
-import net.minecraft.world.level.levelgen.Heightmap;
 
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -48,14 +45,13 @@ import net.fabricmc.loader.api.FabricLoader;
  * (B2, then o / n / e for the dimension, then each stop: x and z in base 36 and the structure's key), short enough for
  * the chat; a route too long for it is copied as BSR1: then base64 of {"dim": 0 | -1 | 1, "stops": [[x, z, name], ...]}:
  * /route paste alone opens a window to paste it in (no length limit there). The next stop shows at
- * the top of the screen with an arrow and its distance, a line of particles leads to it, and reaching it (10 blocks)
+ * the top of the screen with an arrow turned towards it, its distance and how much to turn, and reaching it (10 blocks)
  * moves on to the one after. Client side only: nothing is sent to the server.
  */
 public class BaseScoutRoute implements ClientModInitializer {
 	private static final Logger LOG = LoggerFactory.getLogger("basescout_route");
 	private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("basescout-route.json");
 	private static final double ARRIVE = 10;   // blocks from a stop that count as reaching it
-	private static final String[] ARROWS = {"↑", "↗", "→", "↘", "↓", "↙", "←", "↖"};
 
 	record Stop(int x, int z, String name) {}
 
@@ -79,7 +75,6 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static int next = 0;   // the stop to go to
 	private static String dim = "minecraft:overworld";
 	private static boolean shown = true;
-	private static int ticks = 0;
 	private static boolean openWindow = false;   // /route paste alone: the window opens on the next tick (the chat closes first)
 
 	@Override
@@ -250,7 +245,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		return dim.endsWith("the_nether") ? "Nether" : dim.endsWith("the_end") ? "End" : "Overworld";
 	}
 
-	/** Reaching the stop moves on to the next one; 5 times a second, blue flames from the player towards it, on the ground. */
+	/** Reaching the stop (10 blocks) moves on to the next one. */
 	private static void tick(Minecraft mc) {
 		if (openWindow) {
 			openWindow = false;
@@ -268,22 +263,14 @@ public class BaseScoutRoute implements ClientModInitializer {
 					: msg.append(Component.literal(". Route done!").withStyle(ChatFormatting.GOLD)));
 			return;
 		}
-		if (++ticks % 4 != 0) return;
-		double ux = dx / d, uz = dz / d, py = mc.player.getY();
-		for (double i = 2; i <= Math.min(32, d); i += 1.5) {
-			double x = px + ux * i, z = pz + uz * i;
-			// on top of the ground there (up a hill, down a slope); flying, underground or not loaded: at the player's height
-			int top = mc.level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, new BlockPos((int) Math.floor(x), 0, (int) Math.floor(z))).getY();
-			double y = top > py - 8 && top < py + 12 ? top + 0.4 : py + 1.2;
-			mc.level.addParticle(ParticleTypes.SOUL_FIRE_FLAME, x, y, z, 0, 0, 0);
-		}
 	}
 
-	/** Top of the screen: an arrow towards the stop (as you face), its number, name and distance. */
+	/** Top of the screen: an arrow turned towards the stop (as you face), its number, name, distance and how much to turn. */
 	private static void hud(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
 		Minecraft mc = Minecraft.getInstance();
 		if (!shown || STOPS.isEmpty() || mc.player == null || mc.level == null) return;
 		String text;
+		double rel = Double.NaN;   // degrees to turn, positive: to the right
 		if (next >= STOPS.size()) {
 			text = "Route done (" + STOPS.size() + " stops)";
 		} else if (!inDim(mc)) {
@@ -291,14 +278,53 @@ public class BaseScoutRoute implements ClientModInitializer {
 		} else {
 			Stop s = STOPS.get(next);
 			double dx = s.x() + 0.5 - mc.player.getX(), dz = s.z() + 0.5 - mc.player.getZ();
-			double rel = Math.toDegrees(Math.atan2(-dx, dz)) - mc.player.getYRot();   // Minecraft's yaw: 0 = south, 90 = west
-			rel = ((rel % 360) + 540) % 360 - 180;   // -180..180, positive: to the right
-			String arrow = ARROWS[Math.floorMod(Math.round(rel / 45), 8)];
-			text = arrow + " " + (next + 1) + "/" + STOPS.size() + "  " + s.name() + " · " + Math.round(Math.hypot(dx, dz)) + " blocks";
+			rel = Math.toDegrees(Math.atan2(-dx, dz)) - mc.player.getYRot();   // Minecraft's yaw: 0 = south, 90 = west
+			rel = ((rel % 360) + 540) % 360 - 180;
+			long a = Math.round(Math.abs(rel));
+			String turn = a < 5 ? "ahead" : a > 175 ? "behind you" : a + "° " + (rel > 0 ? "right" : "left");
+			text = (next + 1) + "/" + STOPS.size() + "  " + s.name() + " · " + Math.round(Math.hypot(dx, dz)) + " blocks · " + turn;
 		}
-		int w = mc.font.width(text), x = (graphics.guiWidth() - w) / 2, y = 4;
-		graphics.fill(x - 4, y - 3, x + w + 4, y + 11, 0x90000000);
-		graphics.text(mc.font, text, x, y, 0xFFFFFF55);
+		boolean nav = !Double.isNaN(rel);
+		int icon = nav ? 26 : 0, w = mc.font.width(text) + icon, x = (graphics.guiWidth() - w) / 2;
+		if (nav) {
+			graphics.fill(x - 4, 2, x + w + 4, 28, 0x90000000);
+			arrow(graphics, x + 11, 14, (float) Math.toRadians(rel));
+			graphics.text(mc.font, text, x + icon, 11, 0xFFFFFF55);
+		} else {
+			graphics.fill(x - 4, 1, x + w + 4, 15, 0x90000000);
+			graphics.text(mc.font, text, x, 4, 0xFFFFFF55);
+		}
+	}
+
+	// the arrow's colours: outline, thickness, top, its light edge, its darker edge
+	private static final int OUT = 0xFF1E5A12, SIDE = 0xFF3F8F1F, FACE = 0xFFC8E61A, LIGHT = 0xFFF0FA8C, SHADE = 0xFF8DBE14;
+
+	/** A raised arrow pointing up, turned by the angle (radians, positive: clockwise): its thickness shows under it. */
+	private static void arrow(GuiGraphicsExtractor graphics, int cx, int cy, float angle) {
+		shape(graphics, cx + 1, cy + 2, angle, 1, OUT);   // the thickness, under it and to the right on screen
+		shape(graphics, cx + 1, cy + 2, angle, 0, SIDE);
+		shape(graphics, cx, cy, angle, 1, OUT);           // the top
+		shape(graphics, cx, cy, angle, 0, FACE);
+		graphics.pose().pushMatrix();
+		graphics.pose().translate(cx, cy);
+		graphics.pose().rotate(angle);
+		for (int i = 1; i < 6; i++) {
+			graphics.fill(-i, -8 + i, -i + 1, -7 + i, LIGHT);   // the head's left edge, lit
+			graphics.fill(i, -8 + i, i + 1, -7 + i, SHADE);     // its right edge, darker
+		}
+		graphics.fill(-2, -2, -1, 8, LIGHT);
+		graphics.fill(2, -2, 3, 8, SHADE);
+		graphics.pose().popMatrix();
+	}
+
+	/** The arrow's outline pointing up (grown by o on every side), turned by the angle around (cx, cy). */
+	private static void shape(GuiGraphicsExtractor graphics, int cx, int cy, float angle, int o, int color) {
+		graphics.pose().pushMatrix();
+		graphics.pose().translate(cx, cy);
+		graphics.pose().rotate(angle);
+		for (int i = 0; i < 6; i++) graphics.fill(-i - o, -8 + i - o, i + 1 + o, -7 + i + o, color);   // the head: 1 to 11 wide
+		graphics.fill(-2 - o, -2 - o, 3 + o, 8 + o, color);   // the shaft: 5 wide
+		graphics.pose().popMatrix();
 	}
 
 	/** /route paste alone: a box to paste a code of any length in (the chat stops at 256 characters). */

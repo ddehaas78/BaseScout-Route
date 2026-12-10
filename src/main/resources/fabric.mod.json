@@ -3,7 +3,7 @@
 	"id": "basescout_route",
 	"version": "${version}",
 	"name": "Base Scout Route",
-	"description": "A route planned on the Base Scout site, in game: the next stop on screen and a line of particles leading to it. Copy the code with the Mod button of the site's Route panel, then type /route paste.",
+	"description": "A route planned on the Base Scout site, in game: the next stop at the top of the screen, with an arrow turned towards it, its distance and how much to turn. Press Mod in the site's Route panel, then paste it in the chat (a long route: /route paste opens a window to paste it in).",
 	"authors": ["ddehaas78"],
 	"contact": {
 		"homepage": "https://github.com/ddehaas78/Base-Scout",
