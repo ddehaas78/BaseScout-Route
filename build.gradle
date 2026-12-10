@@ -1,6 +1,7 @@
 // Base Scout Route: Fabric 26.3 client mod (made from FabricMC/fabric-example-mod, branch 26.3)
 plugins {
 	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+	id 'com.modrinth.minotaur' version '2.+'   // Modrinth's own plugin: the modrinth task uploads the .jar
 }
 
 base {
@@ -29,4 +30,20 @@ tasks.withType(JavaCompile).configureEach {
 java {
 	sourceCompatibility = JavaVersion.VERSION_25
 	targetCompatibility = JavaVersion.VERSION_25
+}
+
+// ./gradlew modrinth: this version on Modrinth (run by the GitHub build for a v… tag). The token comes from the
+// MODRINTH_TOKEN environment variable (a GitHub secret), never from a file.
+modrinth {
+	projectId = project.modrinth_id
+	versionNumber = "${project.version}"
+	versionName = "Base Scout Route ${project.version}"
+	versionType = 'release'
+	uploadFile = jar   // this Loom (Minecraft 26.1 and newer) doesn't remap: the jar is the final file
+	gameVersions = [project.minecraft_version]
+	loaders = ['fabric']
+	changelog = "What's new: https://github.com/ddehaas78/BaseScout-Route#versions"
+	dependencies {
+		required.project 'fabric-api'
+	}
 }

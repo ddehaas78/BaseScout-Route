@@ -1,6 +1,6 @@
 # Base Scout Route
 
-A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base Scout](https://github.com/ddehaas78/Base-Scout) site shows in game. The next stop is at the top of the screen with an arrow that turns towards it, and reaching it moves on to the next one.
+A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base Scout](https://github.com/ddehaas78/Base-Scout) site shows in game. The next stop is at the top of the screen with the game's arrow turned towards it, and reaching it moves on to the next one.
 
 **Download**: the `.jar` of each version is on the [Releases](https://github.com/ddehaas78/BaseScout-Route/releases) page.
 
@@ -15,7 +15,7 @@ A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base S
 
    ![The window that /route paste opens](docs/window.png)
 
-3. The next stop shows at the top of the screen: a raised green arrow that turns smoothly towards it as you look around, its number, its name, how far it is and how much to turn (`35° right`, `ahead`, `behind you`).
+3. The next stop shows at the top of the screen: the game's arrow (the bow's) turning smoothly towards it as you look around, its number, its name and how far it is.
 
    ![The next stop at the top of the screen](docs/hud.png)
 
@@ -52,6 +52,7 @@ Fabric Loader 0.19.3 or newer (the same as Fabric API for 26.3) and Fabric API f
 
 - **On GitHub**: `.github/workflows/build.yml` builds it on every push (the `.jar` is under **Artifacts** in the **Actions** tab). Pushing a tag such as `v1.3.0` (the same number as `version=` in `gradle.properties`) also publishes it on the Releases page.
 - **On a computer with Java 25**: `gradlew build` (Windows) or `./gradlew build`; the `.jar` lands in `build/libs/`.
+- **On Modrinth**: for a `v…` tag, the GitHub build also runs `./gradlew modrinth` (Modrinth's Minotaur plugin), which uploads the version to the Modrinth project named by `modrinth_id` in `gradle.properties`. It needs a Modrinth token with the "Create versions" scope, kept as the `MODRINTH_TOKEN` secret of this GitHub repository.
 
 Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Everything is in `src/main/java/fr/basescout/route/BaseScoutRoute.java`; the screenshots of this page are in `docs/`.
 
@@ -59,6 +60,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
+| 1.5.0 | The arrow at the top of the screen is the game's own arrow (the bow's), turned towards the stop; no more angle in the text |
 | 1.4.0 | The arrow at the top of the screen is a raised, shaded green arrow that turns smoothly towards the stop (it had 8 directions), with how much to turn (`35° right`). No more line of particles |
 | 1.3.0 | Blue flames instead of small white particles, on top of the ground along the way (they were at chest height, under the ground on a slope). `/route list` and the messages in colour: done, next, the others, each leg's length |
 | 1.2.0 | `/route paste` alone opens a window to paste a code of any length (the chat stops at 256 characters); the clipboard and `basescout-route.txt` are no longer read |

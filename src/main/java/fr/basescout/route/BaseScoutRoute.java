@@ -25,6 +25,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
@@ -45,7 +46,7 @@ import net.fabricmc.loader.api.FabricLoader;
  * (B2, then o / n / e for the dimension, then each stop: x and z in base 36 and the structure's key), short enough for
  * the chat; a route too long for it is copied as BSR1: then base64 of {"dim": 0 | -1 | 1, "stops": [[x, z, name], ...]}:
  * /route paste alone opens a window to paste it in (no length limit there). The next stop shows at
- * the top of the screen with an arrow turned towards it, its distance and how much to turn, and reaching it (10 blocks)
+ * the top of the screen with the game's arrow turned towards it and its distance, and reaching it (10 blocks)
  * moves on to the one after. Client side only: nothing is sent to the server.
  */
 public class BaseScoutRoute implements ClientModInitializer {
@@ -265,7 +266,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		}
 	}
 
-	/** Top of the screen: an arrow turned towards the stop (as you face), its number, name, distance and how much to turn. */
+	/** Top of the screen: the game's arrow turned towards the stop (as you face), its number, name and distance. */
 	private static void hud(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
 		Minecraft mc = Minecraft.getInstance();
 		if (!shown || STOPS.isEmpty() || mc.player == null || mc.level == null) return;
@@ -280,15 +281,13 @@ public class BaseScoutRoute implements ClientModInitializer {
 			double dx = s.x() + 0.5 - mc.player.getX(), dz = s.z() + 0.5 - mc.player.getZ();
 			rel = Math.toDegrees(Math.atan2(-dx, dz)) - mc.player.getYRot();   // Minecraft's yaw: 0 = south, 90 = west
 			rel = ((rel % 360) + 540) % 360 - 180;
-			long a = Math.round(Math.abs(rel));
-			String turn = a < 5 ? "ahead" : a > 175 ? "behind you" : a + "° " + (rel > 0 ? "right" : "left");
-			text = (next + 1) + "/" + STOPS.size() + "  " + s.name() + " · " + Math.round(Math.hypot(dx, dz)) + " blocks · " + turn;
+			text = (next + 1) + "/" + STOPS.size() + "  " + s.name() + " · " + Math.round(Math.hypot(dx, dz)) + " blocks";
 		}
 		boolean nav = !Double.isNaN(rel);
 		int icon = nav ? 26 : 0, w = mc.font.width(text) + icon, x = (graphics.guiWidth() - w) / 2;
 		if (nav) {
 			graphics.fill(x - 4, 2, x + w + 4, 28, 0x90000000);
-			arrow(graphics, x + 11, 14, (float) Math.toRadians(rel));
+			arrow(graphics, x + 11, 15, (float) Math.toRadians(rel));
 			graphics.text(mc.font, text, x + icon, 11, 0xFFFFFF55);
 		} else {
 			graphics.fill(x - 4, 1, x + w + 4, 15, 0x90000000);
@@ -296,34 +295,15 @@ public class BaseScoutRoute implements ClientModInitializer {
 		}
 	}
 
-	// the arrow's colours: outline, thickness, top, its light edge, its darker edge
-	private static final int OUT = 0xFF1E5A12, SIDE = 0xFF3F8F1F, FACE = 0xFFC8E61A, LIGHT = 0xFFF0FA8C, SHADE = 0xFF8DBE14;
+	private static final Identifier ARROW = Identifier.withDefaultNamespace("textures/item/arrow.png");
 
-	/** A raised arrow pointing up, turned by the angle (radians, positive: clockwise): its thickness shows under it. */
+	/** The game's arrow (the bow's, 16 x 16, its tip at the top right) turned so it points up, then by the angle (radians, positive: clockwise). */
 	private static void arrow(GuiGraphicsExtractor graphics, int cx, int cy, float angle) {
-		shape(graphics, cx + 1, cy + 2, angle, 1, OUT);   // the thickness, under it and to the right on screen
-		shape(graphics, cx + 1, cy + 2, angle, 0, SIDE);
-		shape(graphics, cx, cy, angle, 1, OUT);           // the top
-		shape(graphics, cx, cy, angle, 0, FACE);
 		graphics.pose().pushMatrix();
 		graphics.pose().translate(cx, cy);
-		graphics.pose().rotate(angle);
-		for (int i = 1; i < 6; i++) {
-			graphics.fill(-i, -8 + i, -i + 1, -7 + i, LIGHT);   // the head's left edge, lit
-			graphics.fill(i, -8 + i, i + 1, -7 + i, SHADE);     // its right edge, darker
-		}
-		graphics.fill(-2, -2, -1, 8, LIGHT);
-		graphics.fill(2, -2, 3, 8, SHADE);
-		graphics.pose().popMatrix();
-	}
-
-	/** The arrow's outline pointing up (grown by o on every side), turned by the angle around (cx, cy). */
-	private static void shape(GuiGraphicsExtractor graphics, int cx, int cy, float angle, int o, int color) {
-		graphics.pose().pushMatrix();
-		graphics.pose().translate(cx, cy);
-		graphics.pose().rotate(angle);
-		for (int i = 0; i < 6; i++) graphics.fill(-i - o, -8 + i - o, i + 1 + o, -7 + i + o, color);   // the head: 1 to 11 wide
-		graphics.fill(-2 - o, -2 - o, 3 + o, 8 + o, color);   // the shaft: 5 wide
+		graphics.pose().rotate(angle - (float) Math.toRadians(45));
+		graphics.pose().scale(1.25f);
+		graphics.blit(RenderPipelines.GUI_TEXTURED, ARROW, -8, -8, 0.0F, 0.0F, 16, 16, 16, 16);
 		graphics.pose().popMatrix();
 	}
 
