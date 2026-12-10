@@ -7,11 +7,13 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import org.lwjgl.sdl.SDLClipboard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,9 +35,10 @@ import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.fabricmc.loader.api.FabricLoader;
 
 /**
- * A route planned on the Base Scout site, in game. The site's Mod button copies a code (BSR1: then base64 of
- * {"dim": 0 | -1 | 1, "stops": [[x, z, name], ...]}); /route paste reads it from the clipboard (Minecraft 26.3 runs
- * on SDL), or from config/basescout-route.txt when the clipboard holds no route. The next stop shows at
+ * A route planned on the Base Scout site, in game. The site's Mod button copies the command /route paste B2o:x,z,key;...
+ * (B2, then o / n / e for the dimension, then each stop: x and z in base 36 and the structure's key), short enough for
+ * the chat; a route too long for it is copied as BSR1: then base64 of {"dim": 0 | -1 | 1, "stops": [[x, z, name], ...]},
+ * which /route paste alone reads from the clipboard (Minecraft 26.3 runs on SDL), or from config/basescout-route.txt. The next stop shows at
  * the top of the screen with an arrow and its distance, a line of particles leads to it, and reaching it (10 blocks)
  * moves on to the one after. Client side only: nothing is sent to the server.
  */
@@ -48,6 +51,22 @@ public class BaseScoutRoute implements ClientModInitializer {
 
 	record Stop(int x, int z, String name) {}
 
+	record Route(String dim, List<Stop> stops) {}
+
+	/** The site's structure keys (js/01-core.js) and their names. */
+	private static final Map<String, String> NAMES = Map.ofEntries(
+			Map.entry("ancient", "Ancient city"), Map.entry("bas_bridge", "Bastion (bridge)"), Map.entry("bas_hoglin", "Bastion (hoglin stables)"),
+			Map.entry("bas_treasure", "Bastion (treasure)"), Map.entry("bas_units", "Bastion (housing)"), Map.entry("camp", "Abandoned camp"),
+			Map.entry("coralreef", "Coral reef"), Map.entry("endcity", "End city"), Map.entry("endship", "End city with a ship"),
+			Map.entry("fortress", "Nether fortress"), Map.entry("fossil", "Fossil"), Map.entry("gateway", "End gateway"),
+			Map.entry("gatexit", "Gateway exit"), Map.entry("geode", "Amethyst geode"), Map.entry("hut", "Witch hut"), Map.entry("igloo", "Igloo"),
+			Map.entry("jungle", "Jungle temple"), Map.entry("mansion", "Woodland mansion"), Map.entry("mineshaft", "Mineshaft"),
+			Map.entry("monument", "Ocean monument"), Map.entry("nportal", "Ruined portal"), Map.entry("outpost", "Pillager outpost"),
+			Map.entry("portal", "Ruined portal"), Map.entry("pyramid", "Desert pyramid"), Map.entry("retgate", "End gateway"),
+			Map.entry("ruins", "Ocean ruins"), Map.entry("shipwreck", "Shipwreck"), Map.entry("stronghold", "Stronghold"),
+			Map.entry("trail", "Trail ruins"), Map.entry("treasure", "Buried treasure"), Map.entry("trial", "Trial chambers"),
+			Map.entry("village", "Village"), Map.entry("well", "Desert well"));
+
 	private static final List<Stop> STOPS = new ArrayList<>();
 	private static int next = 0;   // the stop to go to
 	private static String dim = "minecraft:overworld";
@@ -59,7 +78,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 		load();
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, buildContext) -> dispatcher.register(
 				ClientCommands.literal("route").executes(c -> help(c.getSource()))
-						.then(ClientCommands.literal("paste").executes(c -> paste(c.getSource())))
+						.then(ClientCommands.literal("paste").executes(c -> paste(c.getSource(), null))
+								.then(ClientCommands.argument("code", StringArgumentType.greedyString()).executes(c -> paste(c.getSource(), StringArgumentType.getString(c, "code")))))
 						.then(ClientCommands.literal("next").executes(c -> step(c.getSource(), 1)))
 						.then(ClientCommands.literal("back").executes(c -> step(c.getSource(), -1)))
 						.then(ClientCommands.literal("list").executes(c -> list(c.getSource())))
@@ -72,44 +92,72 @@ public class BaseScoutRoute implements ClientModInitializer {
 
 	// ---- commands ----
 	private static int help(FabricClientCommandSource src) {
-		src.sendFeedback(Component.literal("Base Scout Route: on the site, press Mod in the Route panel, then /route paste.\n"
+		src.sendFeedback(Component.literal("Base Scout Route: on the site, press Mod in the Route panel, then in the chat Ctrl+V and Enter.\n"
 				+ "/route next, /route back: skip a stop or go back one · /route list · /route hide, /route show · /route clear"));
 		return 1;
 	}
 
-	private static int paste(FabricClientCommandSource src) {
-		String raw = SDLClipboard.SDL_GetClipboardText();
-		if ((raw == null || !raw.trim().startsWith("BSR1:")) && Files.exists(CODE_FILE)) {
-			try { raw = Files.readString(CODE_FILE, StandardCharsets.UTF_8); } catch (IOException ex) { raw = null; }
+	private static int paste(FabricClientCommandSource src, String given) {
+		String raw = given;
+		if (raw == null) {   // /route paste alone: the clipboard, else config/basescout-route.txt
+			raw = SDLClipboard.SDL_GetClipboardText();
+			if (!isRoute(raw) && Files.exists(CODE_FILE)) {
+				try { raw = Files.readString(CODE_FILE, StandardCharsets.UTF_8); } catch (IOException ex) { raw = null; }
+			}
 		}
-		if (raw == null || !raw.trim().startsWith("BSR1:")) {
-			src.sendError(Component.literal("No route in the clipboard: on the site, press Mod in the Route panel, then try again. "
-					+ "(Or paste the code into " + CODE_FILE + ")"));
+		if (!isRoute(raw)) {
+			src.sendError(Component.literal("No route here: on the site, press Mod in the Route panel, then in the chat Ctrl+V and Enter."));
 			return 0;
 		}
 		try {
-			String json = new String(Base64.getDecoder().decode(raw.trim().substring(5)), StandardCharsets.UTF_8);
-			JsonObject o = JsonParser.parseString(json).getAsJsonObject();
-			List<Stop> list = new ArrayList<>();
-			for (JsonElement e : o.getAsJsonArray("stops")) {
-				JsonArray a = e.getAsJsonArray();
-				list.add(new Stop(a.get(0).getAsInt(), a.get(1).getAsInt(), a.get(2).getAsString()));
-			}
-			if (list.isEmpty()) throw new IllegalArgumentException("no stops");
-			int d = o.has("dim") ? o.get("dim").getAsInt() : 0;
+			Route r = parse(raw);
 			STOPS.clear();
-			STOPS.addAll(list);
+			STOPS.addAll(r.stops());
+			dim = r.dim();
 			next = 0;
 			shown = true;
-			dim = d == -1 ? "minecraft:the_nether" : d == 1 ? "minecraft:the_end" : "minecraft:overworld";
 			save();
-			Stop s = list.get(0);
-			src.sendFeedback(Component.literal("Route loaded: " + list.size() + " stops in the " + dimName() + ". First: " + s.name() + " (" + s.x() + ", " + s.z() + ")"));
+			Stop s = r.stops().get(0);
+			src.sendFeedback(Component.literal("Route loaded: " + r.stops().size() + " stops in the " + dimName() + ". First: " + s.name() + " (" + s.x() + ", " + s.z() + ")"));
 			return 1;
 		} catch (RuntimeException ex) {
 			src.sendError(Component.literal("This route code could not be read. Copy it again with the site's Mod button."));
 			return 0;
 		}
+	}
+
+	private static String code(String raw) {   // the code alone, even if the whole command was pasted after /route paste
+		String t = raw.trim();
+		return t.startsWith("/route paste ") ? t.substring(13).trim() : t;
+	}
+
+	private static boolean isRoute(String raw) {
+		return raw != null && (code(raw).startsWith("BSR1:") || code(raw).startsWith("B2"));
+	}
+
+	private static Route parse(String raw) {
+		String t = code(raw);
+		List<Stop> list = new ArrayList<>();
+		String d;
+		if (t.startsWith("BSR1:")) {   // long form: base64 JSON, with the names
+			JsonObject o = JsonParser.parseString(new String(Base64.getDecoder().decode(t.substring(5)), StandardCharsets.UTF_8)).getAsJsonObject();
+			for (JsonElement e : o.getAsJsonArray("stops")) {
+				JsonArray a = e.getAsJsonArray();
+				list.add(new Stop(a.get(0).getAsInt(), a.get(1).getAsInt(), a.get(2).getAsString()));
+			}
+			int n = o.has("dim") ? o.get("dim").getAsInt() : 0;
+			d = n == -1 ? "n" : n == 1 ? "e" : "o";
+		} else {   // short form: B2o:x,z,key;x,z;... (base 36, a point of the map has no key)
+			d = t.substring(2, 3);
+			for (String part : t.substring(t.indexOf(':') + 1).split(";")) {
+				if (part.isBlank()) continue;
+				String[] f = part.split(",");
+				String key = f.length > 2 ? f[2] : "";
+				list.add(new Stop(Integer.parseInt(f[0], 36), Integer.parseInt(f[1], 36), NAMES.getOrDefault(key, key.isEmpty() ? "Point" : key)));
+			}
+		}
+		if (list.isEmpty()) throw new IllegalArgumentException("no stops");
+		return new Route(d.equals("n") ? "minecraft:the_nether" : d.equals("e") ? "minecraft:the_end" : "minecraft:overworld", list);
 	}
 
 	private static int step(FabricClientCommandSource src, int by) {
@@ -147,7 +195,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 	}
 
 	private static int none(FabricClientCommandSource src) {
-		src.sendError(Component.literal("No route yet: on the site, press Mod in the Route panel, then /route paste."));
+		src.sendError(Component.literal("No route yet: on the site, press Mod in the Route panel, then in the chat Ctrl+V and Enter."));
 		return 0;
 	}
 
