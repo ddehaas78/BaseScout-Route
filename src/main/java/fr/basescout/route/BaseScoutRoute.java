@@ -254,6 +254,14 @@ public class BaseScoutRoute implements ClientModInitializer {
 		return mc.level.dimension().identifier().toString().equals(dim);
 	}
 
+	/** An Overworld route while in the Nether: 1/8; a Nether route while in the Overworld: 8; otherwise 0 (no matching spot). */
+	private static double otherScale(Minecraft mc) {
+		String here = mc.level.dimension().identifier().toString();
+		if (dim.equals("minecraft:overworld") && here.equals("minecraft:the_nether")) return 1 / 8.0;
+		if (dim.equals("minecraft:the_nether") && here.equals("minecraft:overworld")) return 8;
+		return 0;
+	}
+
 	private static String dimName() {
 		return dim.endsWith("the_nether") ? "Nether" : dim.endsWith("the_end") ? "End" : "Overworld";
 	}
@@ -295,14 +303,16 @@ public class BaseScoutRoute implements ClientModInitializer {
 			rel = 0;
 		} else if (next >= STOPS.size()) {
 			text = "Route done (" + STOPS.size() + " stops)";
-		} else if (!inDim(mc)) {
+		} else if (!inDim(mc) && otherScale(mc) == 0) {
 			text = "Route: go to the " + dimName();
 		} else {
 			Stop s = STOPS.get(next);
-			double dx = s.x() + 0.5 - mc.player.getX(), dz = s.z() + 0.5 - mc.player.getZ();
+			double f = inDim(mc) ? 1 : otherScale(mc);   // Overworld route in the Nether: the same spot there (÷ 8), and the other way round (× 8)
+			int tx = (int) Math.floor(s.x() * f), tz = (int) Math.floor(s.z() * f);
+			double dx = tx + 0.5 - mc.player.getX(), dz = tz + 0.5 - mc.player.getZ();
 			rel = Math.toDegrees(Math.atan2(-dx, dz)) - mc.player.getYRot();   // Minecraft's yaw: 0 = south, 90 = west
 			rel = ((rel % 360) + 540) % 360 - 180;
-			text = (next + 1) + "/" + STOPS.size() + "  " + s.name() + " · " + Math.round(Math.hypot(dx, dz)) + " blocks";
+			text = (next + 1) + "/" + STOPS.size() + "  " + s.name() + (f == 1 ? "" : " · " + (f < 1 ? "Nether" : "Overworld") + " " + tx + " " + tz) + " · " + Math.round(Math.hypot(dx, dz)) + " blocks";
 		}
 		boolean nav = !Double.isNaN(rel);
 		int icon = nav ? 18 : 0, gw = graphics.guiWidth(), gh = graphics.guiHeight();

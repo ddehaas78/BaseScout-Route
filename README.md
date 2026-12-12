@@ -61,6 +61,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
+| 1.8.0 | In the Nether with an Overworld route (or the other way round), the box points to the same spot in that dimension (÷ 8 or × 8) and shows its coordinates, instead of only saying to go back |
 | 1.7.1 | Smaller arrow |
 | 1.7.0 | Smaller grey box, tight around the arrow and the text. `/route gui`: handles on the box's sides to resize it (half to three times its size), and a colour wheel for its text |
 | 1.6.0 | `/route gui`: drag the box at the top of the screen wherever you want it (Reset puts it back at the top middle); the arrow in it is a bit smaller |
