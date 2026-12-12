@@ -6,19 +6,25 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
@@ -27,19 +33,27 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.phys.Vec3;
 
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.fabricmc.loader.api.FabricLoader;
 
 /**
@@ -49,15 +63,22 @@ import net.fabricmc.loader.api.FabricLoader;
  * /route paste alone opens a window to paste it in (no length limit there). The next stop shows at
  * the top of the screen with the game's arrow turned towards it and its distance, and reaching it (10 blocks)
  * moves on to the one after. /route gui moves that box anywhere on the screen (dragged with the mouse), resizes it
- * (its side handles) and picks its text's colour (a colour wheel).
- * Client side only: nothing is sent to the server.
+ * (its side handles) and picks its text's colour (a colour wheel). A beam of that colour stands at the next stop. A deep
+ * stop (ancient city, trial chambers) has its height too: B2…:x,z,key,y, or [x, z, name, y]; it counts as reached
+ * within 10 blocks in height as well. Keys (Controls, or Mod Menu's config button): next stop, stop before, show or hide.
+ * /route save, /route load: routes kept by name. Nothing is sent to the server, except what /route share writes in the
+ * chat (the route's command, which the mod turns into a link to click for the players who have it).
  */
 public class BaseScoutRoute implements ClientModInitializer {
 	private static final Logger LOG = LoggerFactory.getLogger("basescout_route");
 	private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("basescout-route.json");
 	private static final double ARRIVE = 10;   // blocks from a stop that count as reaching it
 
-	record Stop(int x, int z, String name) {}
+	record Stop(int x, int z, String name, Integer y) {   // y: the height to reach, null when it doesn't matter
+		Stop(int x, int z, String name) {
+			this(x, z, name, null);
+		}
+	}
 
 	record Route(String dim, List<Stop> stops) {}
 
@@ -85,6 +106,12 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static int hudColor = 0xFFFF55;   // its text's colour (yellow)
 	private static int boxL, boxT, boxW, boxH, baseW, baseH;   // the box as last drawn (gui pixels) and at size 1, to grab it in /route gui
 	private static long editFrame = 0;   // last frame /route gui drew the box: the HUD leaves it to the window then
+	private static String code = null;   // the code the route was loaded from (for /route share)
+	private static final Map<String, JsonObject> SAVED = new LinkedHashMap<>();   // /route save: routes by name
+	private static final Pattern SHARED = Pattern.compile("/route paste (B2[one]:[0-9a-z,;_\\-]+|BSR1:[A-Za-z0-9+/=]+)");
+	private static final List<String> INCOMING = new ArrayList<>();   // route codes seen in the chat: a link to click goes under them
+	private static String lastShared = null;
+	private static KeyMapping keyNext, keyBack, keyShow;
 
 	@Override
 	public void onInitializeClient() {
@@ -102,7 +129,24 @@ public class BaseScoutRoute implements ClientModInitializer {
 							pending = new MoveScreen();
 							return 1;
 						}))
+						.then(ClientCommands.literal("save").then(ClientCommands.argument("name", StringArgumentType.greedyString())
+								.executes(c -> saveAs(c.getSource(), StringArgumentType.getString(c, "name")))))
+						.then(ClientCommands.literal("load").executes(c -> savedList(c.getSource()))
+								.then(ClientCommands.argument("name", StringArgumentType.greedyString()).suggests((c, b) -> SharedSuggestionProvider.suggest(SAVED.keySet(), b))
+										.executes(c -> loadSaved(c.getSource(), StringArgumentType.getString(c, "name")))))
+						.then(ClientCommands.literal("delete").then(ClientCommands.argument("name", StringArgumentType.greedyString()).suggests((c, b) -> SharedSuggestionProvider.suggest(SAVED.keySet(), b))
+								.executes(c -> deleteSaved(c.getSource(), StringArgumentType.getString(c, "name")))))
+						.then(ClientCommands.literal("share").executes(c -> share(c.getSource())))
 						.then(ClientCommands.literal("clear").executes(c -> clear(c.getSource())))));
+		KeyMapping.Category keys = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("basescout_route", "route"));   // Options > Controls > Key Binds
+		keyNext = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.basescout_route.next", -1, keys));   // -1: no key until the player picks one
+		keyBack = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.basescout_route.back", -1, keys));
+		keyShow = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.basescout_route.toggle", -1, keys));
+		ClientReceiveMessageEvents.CHAT.register((message, signed, sender, type, time) -> seen(message));
+		ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
+			if (!overlay) seen(message);
+		});
+		LevelRenderEvents.BEFORE_TRANSLUCENT_TERRAIN.register(BaseScoutRoute::beam);
 		ClientTickEvents.END_CLIENT_TICK.register(BaseScoutRoute::tick);
 		HudElementRegistry.attachElementAfter(VanillaHudElements.BOSS_BAR, Identifier.fromNamespaceAndPath("basescout_route", "next_stop"), BaseScoutRoute::hud);
 	}
@@ -111,7 +155,9 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static int help(FabricClientCommandSource src) {
 		src.sendFeedback(Component.literal("Base Scout Route: on the site, press Mod in the Route panel, then in the chat Ctrl+V and Enter "
 				+ "(a long route: /route paste, then paste it in the window).\n"
-				+ "/route next, /route back: skip a stop or go back one · /route list · /route hide, /route show · /route gui: move, resize or recolour the box · /route clear"));
+				+ "/route next, /route back: skip a stop or go back one · /route list · /route hide, /route show · /route gui: move, resize or recolour the box · "
+				+ "/route save <name>, /route load [name], /route delete <name>: routes kept by name · /route share: in the chat, for the others · /route clear\n"
+				+ "Keys for next, back and show / hide: Options > Controls > Key Binds > Base Scout Route"));
 		return 1;
 	}
 
@@ -139,6 +185,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			dim = r.dim();
 			next = 0;
 			shown = true;
+			code = code(raw);
 			save();
 			return null;
 		} catch (RuntimeException ex) {
@@ -151,7 +198,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		return Component.literal("Route loaded: ").withStyle(ChatFormatting.GREEN)
 				.append(Component.literal(STOPS.size() + " stops in the " + dimName() + ". First: ").withStyle(ChatFormatting.GRAY))
 				.append(Component.literal(s.name()).withStyle(ChatFormatting.YELLOW))
-				.append(Component.literal("  " + s.x() + ", " + s.z()).withStyle(ChatFormatting.AQUA));
+				.append(Component.literal("  " + s.x() + ", " + s.z() + (s.y() != null ? " · Y " + s.y() : "")).withStyle(ChatFormatting.AQUA));
 	}
 
 	private static String code(String raw) {   // the code alone, even if the whole command was pasted after /route paste
@@ -171,7 +218,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			JsonObject o = JsonParser.parseString(new String(Base64.getDecoder().decode(t.substring(5)), StandardCharsets.UTF_8)).getAsJsonObject();
 			for (JsonElement e : o.getAsJsonArray("stops")) {
 				JsonArray a = e.getAsJsonArray();
-				list.add(new Stop(a.get(0).getAsInt(), a.get(1).getAsInt(), a.get(2).getAsString()));
+				list.add(new Stop(a.get(0).getAsInt(), a.get(1).getAsInt(), a.get(2).getAsString(), a.size() > 3 && !a.get(3).isJsonNull() ? a.get(3).getAsInt() : null));
 			}
 			int n = o.has("dim") ? o.get("dim").getAsInt() : 0;
 			d = n == -1 ? "n" : n == 1 ? "e" : "o";
@@ -181,7 +228,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 				if (part.isBlank()) continue;
 				String[] f = part.split(",");
 				String key = f.length > 2 ? f[2] : "";
-				list.add(new Stop(Integer.parseInt(f[0], 36), Integer.parseInt(f[1], 36), NAMES.getOrDefault(key, key.isEmpty() ? "Point" : key)));
+				list.add(new Stop(Integer.parseInt(f[0], 36), Integer.parseInt(f[1], 36), NAMES.getOrDefault(key, key.isEmpty() ? "Point" : key),
+						f.length > 3 && !f[3].isEmpty() ? Integer.valueOf(Integer.parseInt(f[3], 36)) : null));
 			}
 		}
 		if (list.isEmpty()) throw new IllegalArgumentException("no stops");
@@ -214,7 +262,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			m.append(Component.literal(here ? " ➜ " : "    ").withStyle(ChatFormatting.YELLOW))
 					.append(Component.literal((i + 1) + ". ").withStyle(ChatFormatting.GRAY))
 					.append(Component.literal(s.name()).withStyle(here ? ChatFormatting.YELLOW : ChatFormatting.WHITE))
-					.append(Component.literal("  " + s.x() + ", " + s.z()).withStyle(ChatFormatting.AQUA));
+					.append(Component.literal("  " + s.x() + ", " + s.z() + (s.y() != null ? " · Y " + s.y() : "")).withStyle(ChatFormatting.AQUA));
 			String extra = here && mc.player != null
 					? "  · " + Math.round(Math.hypot(s.x() + 0.5 - mc.player.getX(), s.z() + 0.5 - mc.player.getZ())) + " blocks away"
 					: i > 0 ? "  +" + leg(i) : "";
@@ -239,9 +287,83 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static int clear(FabricClientCommandSource src) {
 		STOPS.clear();
 		next = 0;
+		code = null;
 		save();
 		src.sendFeedback(Component.literal("Route cleared."));
 		return 1;
+	}
+
+	private static int saveAs(FabricClientCommandSource src, String name) {
+		if (STOPS.isEmpty()) return none(src);
+		SAVED.put(name.trim(), routeJson());
+		save();
+		src.sendFeedback(Component.literal("Route saved as \"" + name.trim() + "\": /route load " + name.trim() + " brings it back.").withStyle(ChatFormatting.GREEN));
+		return 1;
+	}
+
+	private static int loadSaved(FabricClientCommandSource src, String name) {
+		JsonObject o = SAVED.get(name.trim());
+		if (o == null) {
+			src.sendError(Component.literal("No route saved as \"" + name.trim() + "\". /route load lists them."));
+			return 0;
+		}
+		readRoute(o);
+		shown = true;
+		save();
+		src.sendFeedback(loaded());
+		return 1;
+	}
+
+	private static int savedList(FabricClientCommandSource src) {
+		if (SAVED.isEmpty()) {
+			src.sendError(Component.literal("No saved route yet: /route save <name> keeps the route you have."));
+			return 0;
+		}
+		MutableComponent m = Component.literal("Saved routes (click one to load it):").withStyle(ChatFormatting.GOLD);
+		for (Map.Entry<String, JsonObject> e : SAVED.entrySet()) {
+			String d = e.getValue().get("dim").getAsString();
+			m.append(Component.literal("\n ➜ ").withStyle(ChatFormatting.GRAY))
+					.append(Component.literal(e.getKey()).withStyle(ChatFormatting.YELLOW).withStyle(st -> st.withClickEvent(new ClickEvent.RunCommand("/route load " + e.getKey()))))
+					.append(Component.literal("  " + e.getValue().getAsJsonArray("stops").size() + " stops · " + (d.endsWith("the_nether") ? "Nether" : d.endsWith("the_end") ? "End" : "Overworld")).withStyle(ChatFormatting.GRAY));
+		}
+		src.sendFeedback(m);
+		return 1;
+	}
+
+	private static int deleteSaved(FabricClientCommandSource src, String name) {
+		if (SAVED.remove(name.trim()) == null) {
+			src.sendError(Component.literal("No route saved as \"" + name.trim() + "\"."));
+			return 0;
+		}
+		save();
+		src.sendFeedback(Component.literal("Saved route \"" + name.trim() + "\" deleted."));
+		return 1;
+	}
+
+	/** The route in the chat, as the command that loads it: players with the mod get a link to click under it. */
+	private static int share(FabricClientCommandSource src) {
+		if (STOPS.isEmpty()) return none(src);
+		String c = code;
+		if (c == null) {   // a route kept from before 1.9.0: its code, made again from the stops
+			JsonObject o = new JsonObject();
+			o.addProperty("dim", dim.endsWith("the_nether") ? -1 : dim.endsWith("the_end") ? 1 : 0);
+			o.add("stops", stopsJson());
+			c = "BSR1:" + Base64.getEncoder().encodeToString(o.toString().getBytes(StandardCharsets.UTF_8));
+		}
+		String msg = "Base Scout route: /route paste " + c;
+		if (msg.length() > 256) {
+			src.sendError(Component.literal("This route is too long for the chat (256 characters). Share the site's link instead, or a shorter route."));
+			return 0;
+		}
+		lastShared = c;
+		Minecraft.getInstance().getConnection().sendChat(msg);
+		return 1;
+	}
+
+	/** A chat message with a route in it: a link to load it goes under it (on the next tick, once the message is shown). */
+	private static void seen(Component message) {
+		Matcher m = SHARED.matcher(message.getString());
+		if (m.find() && !m.group(1).equals(lastShared) && !m.group(1).equals(code)) INCOMING.add(m.group(1));
 	}
 
 	private static int none(FabricClientCommandSource src) {
@@ -272,10 +394,27 @@ public class BaseScoutRoute implements ClientModInitializer {
 			mc.gui.setScreen(pending);
 			pending = null;
 		}
+		while (keyNext.consumeClick()) if (!STOPS.isEmpty()) {
+			next = Math.min(STOPS.size(), next + 1);
+			save();
+		}
+		while (keyBack.consumeClick()) if (!STOPS.isEmpty()) {
+			next = Math.max(0, next - 1);
+			save();
+		}
+		while (keyShow.consumeClick()) {
+			shown = !shown;
+			save();
+		}
+		while (!INCOMING.isEmpty() && mc.player != null) {
+			String c = INCOMING.remove(0);
+			mc.player.sendSystemMessage(Component.literal("[Base Scout Route: click to load this route]").withStyle(ChatFormatting.GREEN)
+					.withStyle(st -> st.withClickEvent(new ClickEvent.RunCommand("/route paste " + c))));
+		}
 		if (!shown || mc.player == null || mc.level == null || next >= STOPS.size() || !inDim(mc)) return;
 		Stop s = STOPS.get(next);
 		double px = mc.player.getX(), pz = mc.player.getZ(), dx = s.x() + 0.5 - px, dz = s.z() + 0.5 - pz, d = Math.hypot(dx, dz);
-		if (d < ARRIVE) {
+		if (d < ARRIVE && (s.y() == null || Math.abs(mc.player.getY() - s.y()) < ARRIVE)) {   // a deep stop: within 10 blocks in height too
 			next++;
 			save();
 			MutableComponent msg = Component.literal("✔ Reached ").withStyle(ChatFormatting.GREEN).append(Component.literal(s.name()).withStyle(ChatFormatting.WHITE));
@@ -312,7 +451,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			double dx = tx + 0.5 - mc.player.getX(), dz = tz + 0.5 - mc.player.getZ();
 			rel = Math.toDegrees(Math.atan2(-dx, dz)) - mc.player.getYRot();   // Minecraft's yaw: 0 = south, 90 = west
 			rel = ((rel % 360) + 540) % 360 - 180;
-			text = (next + 1) + "/" + STOPS.size() + "  " + s.name() + (f == 1 ? "" : " · " + (f < 1 ? "Nether" : "Overworld") + " " + tx + " " + tz) + " · " + Math.round(Math.hypot(dx, dz)) + " blocks";
+			text = (next + 1) + "/" + STOPS.size() + "  " + s.name() + (f == 1 ? (s.y() != null ? " · Y " + s.y() : "") : " · " + (f < 1 ? "Nether" : "Overworld") + " " + tx + " " + tz) + " · " + Math.round(Math.hypot(dx, dz)) + " blocks";
 		}
 		boolean nav = !Double.isNaN(rel);
 		int icon = nav ? 18 : 0, gw = graphics.guiWidth(), gh = graphics.guiHeight();
@@ -348,6 +487,45 @@ public class BaseScoutRoute implements ClientModInitializer {
 			graphics.fill(left + bw, my - 4, left + bw + 3, my + 4, col);
 			graphics.fill(mx - 4, top + bh, mx + 4, top + bh + 3, col);
 		}
+	}
+
+	/** A beam at the next stop, in the box's colour: where it is, or (too far to be drawn) 96 blocks away in its direction, wider. */
+	private static void beam(LevelRenderContext context) {
+		Minecraft mc = Minecraft.getInstance();
+		if (!shown || mc.player == null || mc.level == null || next >= STOPS.size()) return;
+		double f = inDim(mc) ? 1 : otherScale(mc);
+		if (f == 0) return;
+		Stop s = STOPS.get(next);
+		Vec3 cam = context.levelState().cameraRenderState.pos;
+		double dx = Math.floor(s.x() * f) + 0.5 - cam.x, dz = Math.floor(s.z() * f) + 0.5 - cam.z, d = Math.hypot(dx, dz);
+		if (d < 2) return;   // standing in it
+		if (d > 96) {
+			dx *= 96 / d;
+			dz *= 96 / d;
+		}
+		float h = (float) Math.max(0.4, Math.min(d, 96) / 120), x0 = (float) dx - h, x1 = (float) dx + h, z0 = (float) dz - h, z1 = (float) dz + h;
+		float y0 = (float) (-64 - cam.y), y1 = (float) (320 - cam.y);
+		int col = 0x60000000 | hudColor;
+		context.submitNodeCollector().submitCustomGeometry(context.poseStack(), RenderTypes.debugFilledBox(), (pose, v) -> column(pose, v, x0, y0, z0, x1, y1, z1, col));
+	}
+
+	private static void column(PoseStack.Pose pose, VertexConsumer v, float x0, float y0, float z0, float x1, float y1, float z1, int col) {
+		v.addVertex(pose, x0, y0, z0).setColor(col);   // the four sides (the ends are out of sight)
+		v.addVertex(pose, x1, y0, z0).setColor(col);
+		v.addVertex(pose, x1, y1, z0).setColor(col);
+		v.addVertex(pose, x0, y1, z0).setColor(col);
+		v.addVertex(pose, x1, y0, z1).setColor(col);
+		v.addVertex(pose, x0, y0, z1).setColor(col);
+		v.addVertex(pose, x0, y1, z1).setColor(col);
+		v.addVertex(pose, x1, y1, z1).setColor(col);
+		v.addVertex(pose, x0, y0, z1).setColor(col);
+		v.addVertex(pose, x0, y0, z0).setColor(col);
+		v.addVertex(pose, x0, y1, z0).setColor(col);
+		v.addVertex(pose, x0, y1, z1).setColor(col);
+		v.addVertex(pose, x1, y0, z0).setColor(col);
+		v.addVertex(pose, x1, y0, z1).setColor(col);
+		v.addVertex(pose, x1, y1, z1).setColor(col);
+		v.addVertex(pose, x1, y1, z0).setColor(col);
 	}
 
 	private static final Identifier ARROW = Identifier.withDefaultNamespace("textures/item/arrow.png");
@@ -562,20 +740,51 @@ public class BaseScoutRoute implements ClientModInitializer {
 		o.addProperty("hudY", hudY);
 		o.addProperty("scale", hudScale);
 		o.addProperty("color", hudColor);
+		o.add("stops", stopsJson());
+		if (code != null) o.addProperty("code", code);
+		JsonObject saved = new JsonObject();
+		SAVED.forEach(saved::add);
+		o.add("saved", saved);
+		try {
+			Files.writeString(FILE, o.toString(), StandardCharsets.UTF_8);
+		} catch (IOException ex) {
+			LOG.warn("Could not save the route", ex);
+		}
+	}
+
+	private static JsonArray stopsJson() {
 		JsonArray a = new JsonArray();
 		for (Stop s : STOPS) {
 			JsonArray e = new JsonArray();
 			e.add(s.x());
 			e.add(s.z());
 			e.add(s.name());
+			if (s.y() != null) e.add(s.y());
 			a.add(e);
 		}
-		o.add("stops", a);
-		try {
-			Files.writeString(FILE, o.toString(), StandardCharsets.UTF_8);
-		} catch (IOException ex) {
-			LOG.warn("Could not save the route", ex);
+		return a;
+	}
+
+	/** The route as it is now, to keep under a name. */
+	private static JsonObject routeJson() {
+		JsonObject o = new JsonObject();
+		o.addProperty("dim", dim);
+		o.addProperty("next", next);
+		if (code != null) o.addProperty("code", code);
+		o.add("stops", stopsJson());
+		return o;
+	}
+
+	/** Makes a kept route (the config's own, or a saved one) the route. */
+	private static void readRoute(JsonObject o) {
+		STOPS.clear();
+		for (JsonElement e : o.getAsJsonArray("stops")) {
+			JsonArray a = e.getAsJsonArray();
+			STOPS.add(new Stop(a.get(0).getAsInt(), a.get(1).getAsInt(), a.get(2).getAsString(), a.size() > 3 ? a.get(3).getAsInt() : null));
 		}
+		dim = o.get("dim").getAsString();
+		next = Math.min(o.get("next").getAsInt(), STOPS.size());
+		code = o.has("code") ? o.get("code").getAsString() : null;
 	}
 
 	private static void load() {
@@ -588,12 +797,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 			}
 			if (o.has("scale")) hudScale = Math.max(0.5f, Math.min(3, o.get("scale").getAsFloat()));   // 1.7.0 and later
 			if (o.has("color")) hudColor = o.get("color").getAsInt() & 0xFFFFFF;
-			for (JsonElement e : o.getAsJsonArray("stops")) {
-				JsonArray a = e.getAsJsonArray();
-				STOPS.add(new Stop(a.get(0).getAsInt(), a.get(1).getAsInt(), a.get(2).getAsString()));
-			}
-			dim = o.get("dim").getAsString();
-			next = Math.min(o.get("next").getAsInt(), STOPS.size());
+			if (o.has("saved")) for (Map.Entry<String, JsonElement> e : o.getAsJsonObject("saved").entrySet()) SAVED.put(e.getKey(), e.getValue().getAsJsonObject());   // 1.9.0 and later
+			readRoute(o);
 			shown = o.get("shown").getAsBoolean();
 		} catch (IOException | RuntimeException ex) {
 			LOG.warn("Could not read the saved route", ex);

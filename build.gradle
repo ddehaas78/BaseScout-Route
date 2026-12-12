@@ -8,10 +8,16 @@ base {
 	archivesName = 'basescout-route'
 }
 
+repositories {
+	maven { url = "https://maven.terraformersmc.com/" }   // Mod Menu
+}
+
 dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+	// Mod Menu: only to build ModMenuHook (its config button). Not needed to play; 21.0.0 so every 21.x for 26.3 works
+	compileOnly("com.terraformersmc:modmenu:${project.modmenu_version}") { transitive = false }
 }
 
 processResources {

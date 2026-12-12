@@ -15,11 +15,11 @@ A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base S
 
    ![The window that /route paste opens](docs/window.png)
 
-3. The next stop shows at the top of the screen (or wherever you put it with `/route gui`): the game's arrow (the bow's) turning smoothly towards it as you look around, its number, its name and how far it is.
+3. The next stop shows at the top of the screen (or wherever you put it with `/route gui`): the game's arrow (the bow's) turning smoothly towards it as you look around, its number, its name and how far it is (and the height to reach, `Y -51`, for an ancient city or trial chambers). A beam of the box's colour stands at the stop, so you can see it in the world (far away: in its direction).
 
    ![The next stop at the top of the screen](docs/hud.png)
 
-4. Within 10 blocks of a stop (across, the height doesn't count), the route moves on to the next one, with a message in the chat. At the last one: "Route done!". In another dimension than the route's, the top of the screen says where to go.
+4. Within 10 blocks of a stop (across; for an ancient city or trial chambers, within 10 blocks in height too), the route moves on to the next one, with a message in the chat. At the last one: "Route done!". In another dimension than the route's, the top of the screen says where to go; in the Nether with an Overworld route (or the other way round), it points to the same spot there (÷ 8 or × 8) with its coordinates.
 
 ## Commands
 
@@ -34,20 +34,27 @@ A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base S
 | `/route hide` | Hides the top of the screen. |
 | `/route show` | Shows them again. |
 | `/route gui` | Opens a window to change the box at the top of the screen: drag it with the mouse wherever you want it, drag the handles on its sides to make it bigger or smaller, and pick its text's colour on the colour wheel (with a brightness bar next to it). **Reset** puts it back at the top middle, normal size, yellow; **Done** or Esc closes. All of it is kept. |
+| `/route save <name>` | Keeps the route under that name (with where you are in it). |
+| `/route load` | Lists the saved routes: click one to load it. |
+| `/route load <name>` | Loads a saved route (Tab suggests the names). |
+| `/route delete <name>` | Deletes a saved route. |
+| `/route share` | Writes the route in the chat (`/route paste …`): the players who have the mod get a link under it to load it with a click. Only a route that fits in the chat (256 characters). |
 | `/route clear` | Deletes the route. |
+
+**Keys**: next stop, stop before, and show / hide, in **Options › Controls › Key Binds › Base Scout Route** (no key at first: pick yours). With [Mod Menu](https://modrinth.com/mod/modmenu) (21.0.0 or newer, optional), the mod's config button opens that screen.
 
 ![/route list in the chat](docs/list.png)
 
-The route (and the box's place, size and colour) is kept in `config/basescout-route.json` (in the `.minecraft` folder), so it is still there after quitting the game.
+The route, the saved routes and the box's place, size and colour are kept in `config/basescout-route.json` (in the `.minecraft` folder), so it is still there after quitting the game.
 
 ## Install
 
-Fabric Loader 0.19.3 or newer (the same as Fabric API for 26.3) and Fabric API for 26.3, then the mod's `.jar` in `.minecraft/mods/`. The mod only shows things on your screen and sends nothing to the server; check that the server you play on allows waypoint mods.
+Fabric Loader 0.19.3 or newer (the same as Fabric API for 26.3) and Fabric API for 26.3, then the mod's `.jar` in `.minecraft/mods/`. The mod only shows things on your screen and sends nothing to the server, except the chat message of `/route share`; check that the server you play on allows waypoint mods.
 
 ## The codes
 
-- short, for the chat: `B2` + `o` / `n` / `e` (Overworld, Nether, End) + `:` + the stops `x,z,key` separated by `;`, x and z in base 36, `key` the site's structure key (none for a point of the map). The names shown in game come from the keys (English).
-- long: `BSR1:` then base64 of `{"dim": 0 | -1 | 1, "stops": [[x, z, name], …]}`, names in the site's language.
+- short, for the chat: `B2` + `o` / `n` / `e` (Overworld, Nether, End) + `:` + the stops `x,z,key` separated by `;`, x and z in base 36, `key` the site's structure key (none for a point of the map); `x,z,key,y` for a deep stop (its height, base 36 too). The names shown in game come from the keys (English).
+- long: `BSR1:` then base64 of `{"dim": 0 | -1 | 1, "stops": [[x, z, name], …]}`, names in the site's language; `[x, z, name, y]` for a deep stop.
 
 ## Build
 
@@ -55,12 +62,13 @@ Fabric Loader 0.19.3 or newer (the same as Fabric API for 26.3) and Fabric API f
 - **On a computer with Java 25**: `gradlew build` (Windows) or `./gradlew build`; the `.jar` lands in `build/libs/`.
 - **On Modrinth**: for a `v…` tag, the GitHub build also runs `./gradlew modrinth` (Modrinth's Minotaur plugin), which uploads the version to the Modrinth project named by `modrinth_id` in `gradle.properties`. It needs a Modrinth token with the "Create versions" scope, kept as the `MODRINTH_TOKEN` secret of this GitHub repository.
 
-Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Everything is in `src/main/java/fr/basescout/route/BaseScoutRoute.java`; the screenshots of this page are in `docs/`.
+Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Everything is in `src/main/java/fr/basescout/route/BaseScoutRoute.java` (and `ModMenuHook.java` for Mod Menu's config button); the screenshots of this page are in `docs/`.
 
 ## Versions
 
 | Version | Changes |
 |---|---|
+| 1.9.0 | Keys (Controls › Key Binds, or Mod Menu's config button) for next stop, stop before, show / hide. `/route save`, `/route load`, `/route delete`: routes kept by name. `/route share`: the route in the chat, with a link to load it for the players who have the mod. A beam at the next stop. Ancient cities and trial chambers: the height to reach, and the stop counts only within 10 blocks in height too (the site sends it from v141) |
 | 1.8.0 | In the Nether with an Overworld route (or the other way round), the box points to the same spot in that dimension (÷ 8 or × 8) and shows its coordinates, instead of only saying to go back |
 | 1.7.1 | Smaller arrow |
 | 1.7.0 | Smaller grey box, tight around the arrow and the text. `/route gui`: handles on the box's sides to resize it (half to three times its size), and a colour wheel for its text |
