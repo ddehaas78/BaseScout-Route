@@ -48,7 +48,9 @@ modrinth {
 	uploadFile = jar   // this Loom (Minecraft 26.1 and newer) doesn't remap: the jar is the final file
 	gameVersions = [project.minecraft_version]
 	loaders = ['fabric']
-	changelog = "What's new: https://github.com/ddehaas78/BaseScout-Route#versions"
+	// the version's notes on Modrinth: its row in the Versions table of README.md, then the link to all of them
+	def row = file('README.md').readLines().find { it.startsWith("| ${project.version} | ") }
+	changelog = (row ? row.substring("| ${project.version} | ".length(), row.lastIndexOf(' |')).trim() + "\n\n" : '') + "All versions: https://github.com/ddehaas78/BaseScout-Route#versions"
 	dependencies {
 		required.project 'fabric-api'
 	}

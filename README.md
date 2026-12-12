@@ -60,7 +60,7 @@ Fabric Loader 0.19.3 or newer (the same as Fabric API for 26.3) and Fabric API f
 
 - **On GitHub**: `.github/workflows/build.yml` builds it on every push (the `.jar` is under **Artifacts** in the **Actions** tab). Pushing a tag such as `v1.3.0` (the same number as `version=` in `gradle.properties`) also publishes it on the Releases page.
 - **On a computer with Java 25**: `gradlew build` (Windows) or `./gradlew build`; the `.jar` lands in `build/libs/`.
-- **On Modrinth**: for a `v…` tag, the GitHub build also runs `./gradlew modrinth` (Modrinth's Minotaur plugin), which uploads the version to the Modrinth project named by `modrinth_id` in `gradle.properties`. It needs a Modrinth token with the "Create versions" scope, kept as the `MODRINTH_TOKEN` secret of this GitHub repository.
+- **On Modrinth**: for a `v…` tag, the GitHub build also runs `./gradlew modrinth` (Modrinth's Minotaur plugin), which uploads the version to the Modrinth project named by `modrinth_id` in `gradle.properties`. It needs a Modrinth token with the "Create versions" scope, kept as the `MODRINTH_TOKEN` secret of this GitHub repository. The version's notes on Modrinth are its row in the **Versions** table below, so write that row before the tag.
 
 Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Everything is in `src/main/java/fr/basescout/route/BaseScoutRoute.java` (and `ModMenuHook.java` for Mod Menu's config button); the screenshots of this page are in `docs/`.
 
