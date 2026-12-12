@@ -9,6 +9,7 @@
 		"homepage": "https://github.com/ddehaas78/Base-Scout",
 		"sources": "https://github.com/ddehaas78/Base-Scout"
 	},
+	"icon": "assets/basescout_route/icon.png",
 	"environment": "client",
 	"entrypoints": {
 		"client": ["fr.basescout.route.BaseScoutRoute"],

@@ -42,7 +42,7 @@ A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base S
 | `/route share` | Writes the route in the chat (`/route paste …`): the players who have the mod get a link under it to load it with a click. Only a route that fits in the chat (256 characters). |
 | `/route clear` | Deletes the route. |
 
-**Keys**: `/route gui` opens the mod's own settings window. So does a key you can pick in **Options › Controls › Key Binds › Base Scout Route** (none at first), and, with [Mod Menu](https://modrinth.com/mod/modmenu) 21.0.0 or newer, the mod's config button. In it: a key for next stop, stop before, and show / hide, alone or with Ctrl / Shift / Alt (for example Ctrl + Shift + L). Click an action, then press the keys; **Clear** takes the key off; none is set at first. **Edit the box** opens `/route edit` from there (place, size, colour) (in a world), and **Done** in it comes back to the keys. A key used by the route does nothing else in the game, so a combo is safer than a key alone.
+**Keys**: `/route gui` opens the mod's own settings window. So does a key you can pick in **Options › Controls › Key Binds › Base Scout Route** (none at first), and, with [Mod Menu](https://modrinth.com/mod/modmenu) 21.0.0 or newer, the mod's config button. In it: a key for next stop, stop before, and show / hide, alone or with Ctrl / Shift / Alt (for example Ctrl + Shift + L). Click an action, then press the keys; **Clear** takes the key off; none is set at first. Below them, **Beam** turns the beam at the stop on or off, and **Number**, **Name**, **Distance** and **Y** choose what the box shows (the same spot in the other dimension always shows). **Edit the box** opens `/route edit` from there (place, size, colour) (in a world), and **Done** in it comes back to the keys. A key used by the route does nothing else in the game, so a combo is safer than a key alone.
 
 ![/route list in the chat](docs/list.png)
 
@@ -69,6 +69,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
+| 1.14.0 | The mod has its icon. `/route gui`: turn the beam off, and choose what the box shows (the stop's number, name, distance, height) |
 | 1.13.0 | `/route gui` is now the settings window (keys, Edit the box) and the old `/route gui` is `/route edit`. A key in Controls (none at first) opens the settings window. `/route edit`: a wider handle in the middle of the box's top and bottom resizes it around its middle |
 | 1.12.0 | The keys window (`/route keys`, Mod Menu's config button) has an **Edit the box** button that opens `/route gui`; its Done comes back to the keys |
 | 1.11.0 | `/route gui`: small white squares on the box's corners, drag one to resize it (the opposite corner stays put), instead of the handles on its sides |

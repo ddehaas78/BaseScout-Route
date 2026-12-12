@@ -123,6 +123,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static final Combo[] COMBOS = new Combo[3];   // the keys of the actions above, null: none (the start)
 	private static int held = -1;   // the key being held: its repeats don't count again
 	private static KeyMapping keyGui;   // Options > Controls: opens /route gui (no key at first)
+	private static boolean beamOn = true;   // the beam at the next stop (/route gui)
+	private static final boolean[] SHOW = { true, true, true, true };   // in the box (/route gui): the stop's number, its name, how far, its height
 
 	@Override
 	public void onInitializeClient() {
@@ -461,7 +463,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		String text;
 		double rel = Double.NaN;   // degrees to turn, positive: to the right
 		if (!live) {   // /route edit without a route: an example to place
-			text = "1/3  Village · 250 blocks";
+			text = line(1, 3, "Village", -51, null, 250);
 			rel = 0;
 		} else if (next >= STOPS.size()) {
 			text = "Route done (" + STOPS.size() + " stops)";
@@ -474,7 +476,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			double dx = tx + 0.5 - mc.player.getX(), dz = tz + 0.5 - mc.player.getZ();
 			rel = Math.toDegrees(Math.atan2(-dx, dz)) - mc.player.getYRot();   // Minecraft's yaw: 0 = south, 90 = west
 			rel = ((rel % 360) + 540) % 360 - 180;
-			text = (next + 1) + "/" + STOPS.size() + "  " + s.name() + (f == 1 ? (s.y() != null ? " · Y " + s.y() : "") : " · " + (f < 1 ? "Nether" : "Overworld") + " " + tx + " " + tz) + " · " + Math.round(Math.hypot(dx, dz)) + " blocks";
+			text = line(next + 1, STOPS.size(), s.name(), f == 1 ? s.y() : null, f == 1 ? null : (f < 1 ? "Nether " : "Overworld ") + tx + " " + tz, Math.round(Math.hypot(dx, dz)));
 		}
 		boolean nav = !Double.isNaN(rel);
 		int icon = nav ? 18 : 0, gw = graphics.guiWidth(), gh = graphics.guiHeight();
@@ -517,10 +519,20 @@ public class BaseScoutRoute implements ClientModInitializer {
 		}
 	}
 
+	/** The box's text, with what /route gui shows: "1/3  Village · Y -51 · 250 blocks" (other: the same spot in the other dimension, always shown). */
+	private static String line(int n, int total, String name, Integer y, String other, long dist) {
+		List<String> parts = new ArrayList<>();
+		if (SHOW[1]) parts.add(name);
+		if (other != null) parts.add(other);
+		if (SHOW[3] && y != null) parts.add("Y " + y);
+		if (SHOW[2]) parts.add(dist + " blocks");
+		return (SHOW[0] ? n + "/" + total + (parts.isEmpty() ? "" : "  ") : "") + String.join(" · ", parts);
+	}
+
 	/** A beam at the next stop, in the box's colour: where it is, or (too far to be drawn) 96 blocks away in its direction, wider. */
 	private static void beam(LevelRenderContext context) {
 		Minecraft mc = Minecraft.getInstance();
-		if (!shown || mc.player == null || mc.level == null || next >= STOPS.size()) return;
+		if (!shown || !beamOn || mc.player == null || mc.level == null || next >= STOPS.size()) return;
 		double f = inDim(mc) ? 1 : otherScale(mc);
 		if (f == 0) return;
 		Stop s = STOPS.get(next);
@@ -750,10 +762,26 @@ public class BaseScoutRoute implements ClientModInitializer {
 					refresh();
 				}).pos(x + 144, y + i * 24).size(50, 20).build());
 			}
+			int bx = x - 170;   // what is shown: the beam, then the parts of the box
+			for (int i = 0; i < 5; i++) {
+				int t = i, w = new int[] { 64, 76, 64, 86, 46 }[i];
+				this.addRenderableWidget(Button.builder(Component.literal(toggleText(i)), b -> {
+					if (t == 0) beamOn = !beamOn;
+					else SHOW[t - 1] = !SHOW[t - 1];
+					b.setMessage(Component.literal(toggleText(t)));
+					save();
+				}).pos(bx, y + 84).size(w, 20).build());
+				bx += w + 4;
+			}
 			Button box = this.addRenderableWidget(Button.builder(Component.literal("Edit the box"), b -> Minecraft.getInstance().gui.setScreen(new MoveScreen(this)))
-					.pos(x - 100, y + 84).size(130, 20).build());
+					.pos(x - 100, y + 114).size(130, 20).build());
 			box.active = Minecraft.getInstance().player != null;   // the box shows only in a world
-			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).pos(x + 34, y + 84).size(66, 20).build());
+			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).pos(x + 34, y + 114).size(66, 20).build());
+		}
+
+		private static String toggleText(int i) {
+			boolean on = i == 0 ? beamOn : SHOW[i - 1];
+			return new String[] { "Beam", "Number", "Name", "Distance", "Y" }[i] + ": " + (on ? "on" : "off");
 		}
 
 		private Component label(int i) {
@@ -771,6 +799,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			graphics.centeredText(this.font, "Base Scout Route", this.width / 2, y - 34, 0xFFFFFFFF);
 			graphics.centeredText(this.font, "Click one, then press a key, or a combo such as Ctrl + Shift + L (Esc: cancel)", this.width / 2, y - 20, 0xFFAAAAAA);
 			for (int i = 0; i < 3; i++) graphics.text(this.font, ACTIONS[i], this.width / 2 - 170, y + i * 24 + 6, 0xFFFFFFFF);
+			graphics.text(this.font, "Shown (the beam, then the box):", this.width / 2 - 170, y + 73, 0xFFAAAAAA);
 		}
 
 		@Override
@@ -856,6 +885,10 @@ public class BaseScoutRoute implements ClientModInitializer {
 		o.addProperty("hudY", hudY);
 		o.addProperty("scale", hudScale);
 		o.addProperty("color", hudColor);
+		o.addProperty("beam", beamOn);
+		JsonArray show = new JsonArray();
+		for (boolean b : SHOW) show.add(b);
+		o.add("show", show);
 		o.add("stops", stopsJson());
 		if (code != null) o.addProperty("code", code);
 		JsonObject saved = new JsonObject();
@@ -926,6 +959,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 			}
 			if (o.has("scale")) hudScale = Math.max(0.5f, Math.min(3, o.get("scale").getAsFloat()));   // 1.7.0 and later
 			if (o.has("color")) hudColor = o.get("color").getAsInt() & 0xFFFFFF;
+			if (o.has("beam")) beamOn = o.get("beam").getAsBoolean();   // 1.14.0 and later
+			if (o.has("show")) for (int i = 0; i < Math.min(4, o.getAsJsonArray("show").size()); i++) SHOW[i] = o.getAsJsonArray("show").get(i).getAsBoolean();
 			if (o.has("saved")) for (Map.Entry<String, JsonElement> e : o.getAsJsonObject("saved").entrySet()) SAVED.put(e.getKey(), e.getValue().getAsJsonObject());   // 1.9.0 and later
 			if (o.has("keys")) {   // 1.10.0 and later
 				JsonArray keys = o.getAsJsonArray("keys");
