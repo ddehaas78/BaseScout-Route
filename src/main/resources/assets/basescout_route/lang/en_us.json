@@ -1,6 +1,6 @@
 {
   "key.category.basescout_route.route": "Base Scout Route",
-  "key.basescout_route.next": "Next stop",
-  "key.basescout_route.back": "Stop before",
-  "key.basescout_route.toggle": "Show / hide the route"
+  "key.basescout_route.next_stop": "Next stop",
+  "key.basescout_route.stop_before": "Stop before",
+  "key.basescout_route.show_hide": "Show / hide the route"
 }

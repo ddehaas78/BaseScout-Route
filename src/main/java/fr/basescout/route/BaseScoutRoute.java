@@ -139,9 +139,11 @@ public class BaseScoutRoute implements ClientModInitializer {
 						.then(ClientCommands.literal("share").executes(c -> share(c.getSource())))
 						.then(ClientCommands.literal("clear").executes(c -> clear(c.getSource())))));
 		KeyMapping.Category keys = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("basescout_route", "route"));   // Options > Controls > Key Binds
-		keyNext = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.basescout_route.next", -1, keys));   // -1: no key until the player picks one
-		keyBack = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.basescout_route.back", -1, keys));
-		keyShow = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.basescout_route.toggle", -1, keys));
+		// no key until the player picks one: the game's own "unknown" key (-1 is not one since 26.1 and broke every mouse click).
+		// New names (1.9.0 used .next / .back / .toggle), so a broken key saved in options.txt by 1.9.0 is left aside
+		keyNext = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.basescout_route.next_stop", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), keys));
+		keyBack = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.basescout_route.stop_before", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), keys));
+		keyShow = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.basescout_route.show_hide", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), keys));
 		ClientReceiveMessageEvents.CHAT.register((message, signed, sender, type, time) -> seen(message));
 		ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
 			if (!overlay) seen(message);

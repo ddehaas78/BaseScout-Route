@@ -68,6 +68,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
+| 1.9.1 | Fix: with 1.9.0, clicking in menus (Back to Game, closing a screen) failed with an error, because its keys were set to a key the game no longer knows. The keys now start with no key, the game's way |
 | 1.9.0 | Keys (Controls › Key Binds, or Mod Menu's config button) for next stop, stop before, show / hide. `/route save`, `/route load`, `/route delete`: routes kept by name. `/route share`: the route in the chat, with a link to load it for the players who have the mod. A beam at the next stop. Ancient cities and trial chambers: the height to reach, and the stop counts only within 10 blocks in height too (the site sends it from v141) |
 | 1.8.0 | In the Nether with an Overworld route (or the other way round), the box points to the same spot in that dimension (÷ 8 or × 8) and shows its coordinates, instead of only saying to go back |
 | 1.7.1 | Smaller arrow |
