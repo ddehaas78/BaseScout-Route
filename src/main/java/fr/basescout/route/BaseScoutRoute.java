@@ -24,7 +24,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import net.minecraft.client.DeltaTracker;
-import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
@@ -48,7 +47,6 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallba
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
@@ -65,7 +63,8 @@ import net.fabricmc.loader.api.FabricLoader;
  * moves on to the one after. /route gui moves that box anywhere on the screen (dragged with the mouse), resizes it
  * (its side handles) and picks its text's colour (a colour wheel). A beam of that colour stands at the next stop. A deep
  * stop (ancient city, trial chambers) has its height too: B2…:x,z,key,y, or [x, z, name, y]; it counts as reached
- * within 10 blocks in height as well. Keys (Controls, or Mod Menu's config button): next stop, stop before, show or hide.
+ * within 10 blocks in height as well. /route keys (or Mod Menu's config button): a key or combo (Ctrl + Shift + L) for next
+ * stop, stop before, show or hide, caught by mixin/KeyboardHandlerMixin.
  * /route save, /route load: routes kept by name. Nothing is sent to the server, except what /route share writes in the
  * chat (the route's command, which the mod turns into a link to click for the players who have it).
  */
@@ -111,7 +110,16 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static final Pattern SHARED = Pattern.compile("/route paste (B2[one]:[0-9a-z,;_\\-]+|BSR1:[A-Za-z0-9+/=]+)");
 	private static final List<String> INCOMING = new ArrayList<>();   // route codes seen in the chat: a link to click goes under them
 	private static String lastShared = null;
-	private static KeyMapping keyNext, keyBack, keyShow;
+	/** A key and the Ctrl / Shift / Alt held with it; name: how the key is written (from the game, when it was picked). */
+	record Combo(int key, boolean ctrl, boolean shift, boolean alt, String name) {
+		String text() {
+			return (ctrl ? "Ctrl + " : "") + (shift ? "Shift + " : "") + (alt ? "Alt + " : "") + name;
+		}
+	}
+
+	private static final String[] ACTIONS = { "Next stop", "Stop before", "Show / hide the route" };
+	private static final Combo[] COMBOS = new Combo[3];   // the keys of the actions above, null: none (the start)
+	private static int held = -1;   // the key being held: its repeats don't count again
 
 	@Override
 	public void onInitializeClient() {
@@ -137,13 +145,11 @@ public class BaseScoutRoute implements ClientModInitializer {
 						.then(ClientCommands.literal("delete").then(ClientCommands.argument("name", StringArgumentType.greedyString()).suggests((c, b) -> SharedSuggestionProvider.suggest(SAVED.keySet(), b))
 								.executes(c -> deleteSaved(c.getSource(), StringArgumentType.getString(c, "name")))))
 						.then(ClientCommands.literal("share").executes(c -> share(c.getSource())))
+						.then(ClientCommands.literal("keys").executes(c -> {
+							pending = new KeysScreen(null);
+							return 1;
+						}))
 						.then(ClientCommands.literal("clear").executes(c -> clear(c.getSource())))));
-		KeyMapping.Category keys = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("basescout_route", "route"));   // Options > Controls > Key Binds
-		// no key until the player picks one: the game's own "unknown" key (-1 is not one since 26.1 and broke every mouse click).
-		// New names (1.9.0 used .next / .back / .toggle), so a broken key saved in options.txt by 1.9.0 is left aside
-		keyNext = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.basescout_route.next_stop", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), keys));
-		keyBack = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.basescout_route.stop_before", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), keys));
-		keyShow = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.basescout_route.show_hide", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), keys));
 		ClientReceiveMessageEvents.CHAT.register((message, signed, sender, type, time) -> seen(message));
 		ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
 			if (!overlay) seen(message);
@@ -159,7 +165,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 				+ "(a long route: /route paste, then paste it in the window).\n"
 				+ "/route next, /route back: skip a stop or go back one · /route list · /route hide, /route show · /route gui: move, resize or recolour the box · "
 				+ "/route save <name>, /route load [name], /route delete <name>: routes kept by name · /route share: in the chat, for the others · /route clear\n"
-				+ "Keys for next, back and show / hide: Options > Controls > Key Binds > Base Scout Route"));
+				+ "/route keys: keys (or combos such as Ctrl + Shift + L) for next, back and show / hide"));
 		return 1;
 	}
 
@@ -362,6 +368,27 @@ public class BaseScoutRoute implements ClientModInitializer {
 		return 1;
 	}
 
+	/** Every key pressed or let go in game (mixin/KeyboardHandlerMixin): true when it was one of the route's keys (the game then ignores it). */
+	public static boolean onKey(int action, KeyEvent event) {
+		Minecraft mc = Minecraft.getInstance();
+		if (action == InputConstants.RELEASE) {
+			if (event.key() == held) held = -1;
+			return false;
+		}
+		if (event.key() == held) return false;   // held down: the repeats
+		held = event.key();
+		if (mc.gui.screen() != null || mc.player == null) return false;   // typing in the chat or a window
+		for (int i = 0; i < COMBOS.length; i++) {
+			Combo c = COMBOS[i];
+			if (c == null || c.key() != event.key() || c.ctrl() != event.hasControlDown() || c.shift() != event.hasShiftDown() || c.alt() != event.hasAltDown()) continue;
+			if (i == 2) shown = !shown;
+			else if (!STOPS.isEmpty()) next = Math.max(0, Math.min(STOPS.size(), next + (i == 0 ? 1 : -1)));
+			save();
+			return true;
+		}
+		return false;
+	}
+
 	/** A chat message with a route in it: a link to load it goes under it (on the next tick, once the message is shown). */
 	private static void seen(Component message) {
 		Matcher m = SHARED.matcher(message.getString());
@@ -395,18 +422,6 @@ public class BaseScoutRoute implements ClientModInitializer {
 		if (pending != null) {
 			mc.gui.setScreen(pending);
 			pending = null;
-		}
-		while (keyNext.consumeClick()) if (!STOPS.isEmpty()) {
-			next = Math.min(STOPS.size(), next + 1);
-			save();
-		}
-		while (keyBack.consumeClick()) if (!STOPS.isEmpty()) {
-			next = Math.max(0, next - 1);
-			save();
-		}
-		while (keyShow.consumeClick()) {
-			shown = !shown;
-			save();
 		}
 		while (!INCOMING.isEmpty() && mc.player != null) {
 			String c = INCOMING.remove(0);
@@ -683,6 +698,77 @@ public class BaseScoutRoute implements ClientModInitializer {
 	}
 
 	/** /route paste alone: a box to paste a code of any length in (the chat stops at 256 characters). */
+	/** /route keys, or Mod Menu's config button: a key for each action, with Ctrl / Shift / Alt if wanted. */
+	static class KeysScreen extends Screen {
+		private final Screen parent;
+		private final Button[] buttons = new Button[3];
+		private int waiting = -1;   // the action whose key is being picked
+
+		KeysScreen(Screen parent) {
+			super(Component.literal("Base Scout Route: keys"));
+			this.parent = parent;
+		}
+
+		@Override
+		protected void init() {
+			int x = this.width / 2, y = this.height / 2 - 40;
+			for (int i = 0; i < 3; i++) {
+				int a = i;
+				buttons[i] = this.addRenderableWidget(Button.builder(label(i), b -> {
+					waiting = a;
+					refresh();
+				}).pos(x - 10, y + i * 24).size(150, 20).build());
+				this.addRenderableWidget(Button.builder(Component.literal("Clear"), b -> {
+					COMBOS[a] = null;
+					waiting = -1;
+					save();
+					refresh();
+				}).pos(x + 144, y + i * 24).size(50, 20).build());
+			}
+			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).pos(x - 100, y + 84).size(200, 20).build());
+		}
+
+		private Component label(int i) {
+			return Component.literal(waiting == i ? "> press the keys <" : COMBOS[i] == null ? "Not set" : COMBOS[i].text());
+		}
+
+		private void refresh() {
+			for (int i = 0; i < 3; i++) buttons[i].setMessage(label(i));
+		}
+
+		@Override
+		public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+			super.extractRenderState(graphics, mouseX, mouseY, delta);
+			int y = this.height / 2 - 40;
+			graphics.centeredText(this.font, "Base Scout Route: keys", this.width / 2, y - 34, 0xFFFFFFFF);
+			graphics.centeredText(this.font, "Click one, then press a key, or a combo such as Ctrl + Shift + L (Esc: cancel)", this.width / 2, y - 20, 0xFFAAAAAA);
+			for (int i = 0; i < 3; i++) graphics.text(this.font, ACTIONS[i], this.width / 2 - 170, y + i * 24 + 6, 0xFFFFFFFF);
+		}
+
+		@Override
+		public boolean keyPressed(KeyEvent event) {
+			if (waiting < 0) return super.keyPressed(event);
+			int k = event.key();
+			if (k == InputConstants.KEY_ESCAPE) {
+				waiting = -1;
+				refresh();
+				return true;
+			}
+			if (k == InputConstants.KEY_LCONTROL || k == InputConstants.KEY_RCONTROL || k == InputConstants.KEY_LSHIFT || k == InputConstants.KEY_RSHIFT
+					|| k == InputConstants.KEY_LALT || k == InputConstants.KEY_RALT) return true;   // a key held with the others: wait for the main one
+			COMBOS[waiting] = new Combo(k, event.hasControlDown(), event.hasShiftDown(), event.hasAltDown(), InputConstants.getKey(event).getDisplayName().getString());
+			waiting = -1;
+			save();
+			refresh();
+			return true;
+		}
+
+		@Override
+		public void onClose() {
+			Minecraft.getInstance().gui.setScreen(parent);
+		}
+	}
+
 	static class PasteScreen extends Screen {
 		private String text = "";
 		private String error = null;
@@ -747,6 +833,19 @@ public class BaseScoutRoute implements ClientModInitializer {
 		JsonObject saved = new JsonObject();
 		SAVED.forEach(saved::add);
 		o.add("saved", saved);
+		JsonArray keys = new JsonArray();
+		for (Combo c : COMBOS) {
+			JsonObject k = new JsonObject();
+			if (c != null) {
+				k.addProperty("key", c.key());
+				k.addProperty("ctrl", c.ctrl());
+				k.addProperty("shift", c.shift());
+				k.addProperty("alt", c.alt());
+				k.addProperty("name", c.name());
+			}
+			keys.add(k);
+		}
+		o.add("keys", keys);
 		try {
 			Files.writeString(FILE, o.toString(), StandardCharsets.UTF_8);
 		} catch (IOException ex) {
@@ -800,6 +899,13 @@ public class BaseScoutRoute implements ClientModInitializer {
 			if (o.has("scale")) hudScale = Math.max(0.5f, Math.min(3, o.get("scale").getAsFloat()));   // 1.7.0 and later
 			if (o.has("color")) hudColor = o.get("color").getAsInt() & 0xFFFFFF;
 			if (o.has("saved")) for (Map.Entry<String, JsonElement> e : o.getAsJsonObject("saved").entrySet()) SAVED.put(e.getKey(), e.getValue().getAsJsonObject());   // 1.9.0 and later
+			if (o.has("keys")) {   // 1.10.0 and later
+				JsonArray keys = o.getAsJsonArray("keys");
+				for (int i = 0; i < Math.min(3, keys.size()); i++) {
+					JsonObject k = keys.get(i).getAsJsonObject();
+					if (k.has("key")) COMBOS[i] = new Combo(k.get("key").getAsInt(), k.get("ctrl").getAsBoolean(), k.get("shift").getAsBoolean(), k.get("alt").getAsBoolean(), k.get("name").getAsString());
+				}
+			}
 			readRoute(o);
 			shown = o.get("shown").getAsBoolean();
 		} catch (IOException | RuntimeException ex) {
