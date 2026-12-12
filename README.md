@@ -42,7 +42,7 @@ A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base S
 | `/route share` | Writes the route in the chat (`/route paste …`): the players who have the mod get a link under it to load it with a click. Only a route that fits in the chat (256 characters). |
 | `/route clear` | Deletes the route. |
 
-**Keys**: `/route keys` (or, with [Mod Menu](https://modrinth.com/mod/modmenu) 21.0.0 or newer, the mod's config button) opens the mod's own keys window: a key for next stop, stop before, and show / hide, alone or with Ctrl / Shift / Alt (for example Ctrl + Shift + L). Click an action, then press the keys; **Clear** takes the key off; none is set at first. A key used by the route does nothing else in the game, so a combo is safer than a key alone.
+**Keys**: `/route keys` (or, with [Mod Menu](https://modrinth.com/mod/modmenu) 21.0.0 or newer, the mod's config button) opens the mod's own keys window: a key for next stop, stop before, and show / hide, alone or with Ctrl / Shift / Alt (for example Ctrl + Shift + L). Click an action, then press the keys; **Clear** takes the key off; none is set at first. **Edit the box** opens `/route gui` from there (place, size, colour) (in a world), and **Done** in it comes back to the keys. A key used by the route does nothing else in the game, so a combo is safer than a key alone.
 
 ![/route list in the chat](docs/list.png)
 
@@ -69,6 +69,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
+| 1.12.0 | The keys window (`/route keys`, Mod Menu's config button) has an **Edit the box** button that opens `/route gui`; its Done comes back to the keys |
 | 1.11.0 | `/route gui`: small white squares on the box's corners, drag one to resize it (the opposite corner stays put), instead of the handles on its sides |
 | 1.10.0 | The keys have their own window (`/route keys`, or Mod Menu's config button) instead of the game's Controls, and can be combos such as Ctrl + Shift + L. Keys picked in Controls with 1.9.x are not carried over: pick them again |
 | 1.9.1 | Fix: with 1.9.0, clicking in menus (Back to Game, closing a screen) failed with an error, because its keys were set to a key the game no longer knows. The keys now start with no key, the game's way |

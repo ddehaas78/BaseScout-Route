@@ -134,7 +134,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 						.then(ClientCommands.literal("hide").executes(c -> show(c.getSource(), false)))
 						.then(ClientCommands.literal("show").executes(c -> show(c.getSource(), true)))
 						.then(ClientCommands.literal("gui").executes(c -> {
-							pending = new MoveScreen();
+							pending = new MoveScreen(null);
 							return 1;
 						}))
 						.then(ClientCommands.literal("save").then(ClientCommands.argument("name", StringArgumentType.greedyString())
@@ -574,8 +574,11 @@ public class BaseScoutRoute implements ClientModInitializer {
 		private float hue, sat, val;
 		private int wx, wy, sx, sy;   // the wheel's middle, the brightness bar's top left
 
-		MoveScreen() {
+		private final Screen parent;   // the keys window when opened from it, which comes back on Done
+
+		MoveScreen(Screen parent) {
 			super(Component.literal("Base Scout Route"));
+			this.parent = parent;
 			readColor();
 		}
 
@@ -696,7 +699,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		public void onClose() {
 			editFrame = 0;
 			save();
-			super.onClose();
+			Minecraft.getInstance().gui.setScreen(parent);
 		}
 	}
 
@@ -728,7 +731,10 @@ public class BaseScoutRoute implements ClientModInitializer {
 					refresh();
 				}).pos(x + 144, y + i * 24).size(50, 20).build());
 			}
-			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).pos(x - 100, y + 84).size(200, 20).build());
+			Button box = this.addRenderableWidget(Button.builder(Component.literal("Edit the box"), b -> Minecraft.getInstance().gui.setScreen(new MoveScreen(this)))
+					.pos(x - 100, y + 84).size(130, 20).build());
+			box.active = Minecraft.getInstance().player != null;   // the box shows only in a world
+			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).pos(x + 34, y + 84).size(66, 20).build());
 		}
 
 		private Component label(int i) {
