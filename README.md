@@ -33,7 +33,7 @@ A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base S
 | `/route list` | Lists every stop in the chat: the ones done in grey (✔), the next one in yellow (➜) with how far it is, the others with the length of each leg (+695). |
 | `/route hide` | Hides the top of the screen. |
 | `/route show` | Shows them again. |
-| `/route gui` | Opens a window to change the box at the top of the screen: drag it with the mouse wherever you want it, drag the handles on its sides to make it bigger or smaller, and pick its text's colour on the colour wheel (with a brightness bar next to it). **Reset** puts it back at the top middle, normal size, yellow; **Done** or Esc closes. All of it is kept. |
+| `/route gui` | Opens a window to change the box at the top of the screen: drag it with the mouse wherever you want it, drag one of its corners (the small white squares) to make it bigger or smaller, and pick its text's colour on the colour wheel (with a brightness bar next to it). **Reset** puts it back at the top middle, normal size, yellow; **Done** or Esc closes. All of it is kept. |
 | `/route save <name>` | Keeps the route under that name (with where you are in it). |
 | `/route load` | Lists the saved routes: click one to load it. |
 | `/route load <name>` | Loads a saved route (Tab suggests the names). |
@@ -69,6 +69,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
+| 1.11.0 | `/route gui`: small white squares on the box's corners, drag one to resize it (the opposite corner stays put), instead of the handles on its sides |
 | 1.10.0 | The keys have their own window (`/route keys`, or Mod Menu's config button) instead of the game's Controls, and can be combos such as Ctrl + Shift + L. Keys picked in Controls with 1.9.x are not carried over: pick them again |
 | 1.9.1 | Fix: with 1.9.0, clicking in menus (Back to Game, closing a screen) failed with an error, because its keys were set to a key the game no longer knows. The keys now start with no key, the game's way |
 | 1.9.0 | Keys (Controls › Key Binds, or Mod Menu's config button) for next stop, stop before, show / hide. `/route save`, `/route load`, `/route delete`: routes kept by name. `/route share`: the route in the chat, with a link to load it for the players who have the mod. A beam at the next stop. Ancient cities and trial chambers: the height to reach, and the stop counts only within 10 blocks in height too (the site sends it from v141) |

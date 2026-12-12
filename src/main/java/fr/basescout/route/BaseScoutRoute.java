@@ -61,7 +61,7 @@ import net.fabricmc.loader.api.FabricLoader;
  * /route paste alone opens a window to paste it in (no length limit there). The next stop shows at
  * the top of the screen with the game's arrow turned towards it and its distance, and reaching it (10 blocks)
  * moves on to the one after. /route gui moves that box anywhere on the screen (dragged with the mouse), resizes it
- * (its side handles) and picks its text's colour (a colour wheel). A beam of that colour stands at the next stop. A deep
+ * (its corners) and picks its text's colour (a colour wheel). A beam of that colour stands at the next stop. A deep
  * stop (ancient city, trial chambers) has its height too: B2…:x,z,key,y, or [x, z, name, y]; it counts as reached
  * within 10 blocks in height as well. /route keys (or Mod Menu's config button): a key or combo (Ctrl + Shift + L) for next
  * stop, stop before, show or hide, caught by mixin/KeyboardHandlerMixin.
@@ -494,15 +494,15 @@ public class BaseScoutRoute implements ClientModInitializer {
 			graphics.text(mc.font, text, 2, 2, col);
 		}
 		graphics.pose().popMatrix();
-		if (edit) {   // a frame in the text's colour, and handles on the sides to resize it
+		if (edit) {   // a frame in the text's colour, and a small white square on each corner: drag one to resize the box
 			graphics.fill(left - 1, top - 1, left + bw + 1, top, col);
 			graphics.fill(left - 1, top + bh, left + bw + 1, top + bh + 1, col);
 			graphics.fill(left - 1, top, left, top + bh, col);
 			graphics.fill(left + bw, top, left + bw + 1, top + bh, col);
-			int my = top + bh / 2, mx = left + bw / 2;
-			graphics.fill(left - 3, my - 4, left, my + 4, col);
-			graphics.fill(left + bw, my - 4, left + bw + 3, my + 4, col);
-			graphics.fill(mx - 4, top + bh, mx + 4, top + bh + 3, col);
+			for (int cx : new int[] { left, left + bw }) for (int cy : new int[] { top, top + bh }) {
+				graphics.fill(cx - 3, cy - 3, cx + 3, cy + 3, 0xFF000000);
+				graphics.fill(cx - 2, cy - 2, cx + 2, cy + 2, 0xFFFFFFFF);
+			}
 		}
 	}
 
@@ -565,11 +565,12 @@ public class BaseScoutRoute implements ClientModInitializer {
 		return Math.round((r + m) * 255) << 16 | Math.round((g + m) * 255) << 8 | Math.round((b + m) * 255);
 	}
 
-	/** /route gui: drag the box anywhere, its side handles to resize it, the colour wheel for its text. Reset: top middle, size 1, yellow. */
+	/** /route gui: drag the box anywhere, its corners to resize it, the colour wheel for its text. Reset: top middle, size 1, yellow. */
 	static class MoveScreen extends Screen {
 		private static final int R = 30;   // the wheel's radius
-		private int drag = 0;   // 1 moving, 2 resizing across, 3 resizing down, 4 wheel, 5 brightness
-		private double grabX, grabY;
+		private int drag = 0;   // 1 moving, 2 resizing (a corner), 4 wheel, 5 brightness
+		private double grabX, grabY;   // moving: where the box was grabbed; resizing: the opposite corner, which stays put
+		private boolean right, bottom;   // resizing: which corner is dragged
 		private float hue, sat, val;
 		private int wx, wy, sx, sy;   // the wheel's middle, the brightness bar's top left
 
@@ -614,7 +615,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
 			super.extractRenderState(graphics, mouseX, mouseY, delta);
 			int y = this.height / 2 - 30;
-			graphics.centeredText(this.font, "Drag the box to move it, its side handles to resize it", this.width / 2, y - 26, 0xFFFFFFFF);
+			graphics.centeredText(this.font, "Drag the box to move it, its corners to resize it", this.width / 2, y - 26, 0xFFFFFFFF);
 			graphics.centeredText(this.font, "Text colour below · Reset: top, normal size, yellow · Done or Esc", this.width / 2, y - 14, 0xFFAAAAAA);
 			for (int dy = -R; dy < R; dy += 2) for (int dx = -R; dx < R; dx += 2) {   // the wheel: hue around, saturation outwards
 				double d = Math.hypot(dx + 1, dy + 1);
@@ -648,12 +649,15 @@ public class BaseScoutRoute implements ClientModInitializer {
 		public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 			if (super.mouseClicked(event, doubleClick)) return true;
 			double mx = event.x(), my = event.y();
-			boolean inY = my >= boxT - 4 && my <= boxT + boxH + 4, inX = mx >= boxL - 4 && mx <= boxL + boxW + 4;
+			right = Math.abs(mx - (boxL + boxW)) < Math.abs(mx - boxL);
+			bottom = Math.abs(my - (boxT + boxH)) < Math.abs(my - boxT);
 			if (Math.hypot(mx - wx, my - wy) <= R + 2) drag = 4;
 			else if (mx >= sx - 2 && mx <= sx + 10 && my >= sy - 2 && my <= sy + 2 * R + 2) drag = 5;
-			else if (inY && (Math.abs(mx - boxL) <= 4 || Math.abs(mx - (boxL + boxW)) <= 4)) drag = 2;
-			else if (inX && Math.abs(my - (boxT + boxH)) <= 4) drag = 3;
-			else if (mx >= boxL && mx <= boxL + boxW && my >= boxT && my <= boxT + boxH) {
+			else if (Math.abs(mx - (right ? boxL + boxW : boxL)) <= 4 && Math.abs(my - (bottom ? boxT + boxH : boxT)) <= 4) {
+				drag = 2;
+				grabX = right ? boxL : boxL + boxW;
+				grabY = bottom ? boxT : boxT + boxH;
+			} else if (mx >= boxL && mx <= boxL + boxW && my >= boxT && my <= boxT + boxH) {
 				drag = 1;
 				grabX = mx - boxL;
 				grabY = my - boxT;
@@ -667,16 +671,15 @@ public class BaseScoutRoute implements ClientModInitializer {
 			double mx = event.x(), my = event.y();
 			if (drag == 0) return super.mouseDragged(event, dx, dy);
 			if (drag >= 4) pick(mx, my);
-			else if (drag == 2) hudScale = (float) Math.max(0.5, Math.min(3, 2 * Math.abs(mx - (boxL + boxW / 2.0)) / baseW));   // from the middle
-			else if (drag == 3) hudScale = (float) Math.max(0.5, Math.min(3, (my - boxT) / baseH));
-			else {
+			else if (drag == 2) {   // the box grows from the opposite corner, keeping its shape
+				hudScale = (float) Math.max(0.5, Math.min(3, Math.max(Math.abs(mx - grabX) / baseW, Math.abs(my - grabY) / baseH)));
+				double w = baseW * hudScale, h = baseH * hudScale, left = right ? grabX : grabX - w, top = bottom ? grabY : grabY - h;
+				hudX = (float) ((left + w / 2) / this.width);
+				hudY = (float) (top / this.height);
+			} else {
 				double left = Math.max(0, Math.min(this.width - boxW, mx - grabX)), top = Math.max(0, Math.min(this.height - boxH, my - grabY));
 				hudX = (float) ((left + boxW / 2.0) / this.width);
 				hudY = (float) (top / this.height);
-			}
-			if (drag == 2 || drag == 3) {   // keep the box where it is while it grows
-				if (hudX < 0) hudX = 0.5f;
-				if (hudY < 0) hudY = (float) boxT / this.height;
 			}
 			return true;
 		}
