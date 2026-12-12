@@ -24,6 +24,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
@@ -47,6 +48,7 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallba
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
@@ -60,10 +62,10 @@ import net.fabricmc.loader.api.FabricLoader;
  * the chat; a route too long for it is copied as BSR1: then base64 of {"dim": 0 | -1 | 1, "stops": [[x, z, name], ...]}:
  * /route paste alone opens a window to paste it in (no length limit there). The next stop shows at
  * the top of the screen with the game's arrow turned towards it and its distance, and reaching it (10 blocks)
- * moves on to the one after. /route gui moves that box anywhere on the screen (dragged with the mouse), resizes it
+ * moves on to the one after. /route edit moves that box anywhere on the screen (dragged with the mouse), resizes it
  * (its corners) and picks its text's colour (a colour wheel). A beam of that colour stands at the next stop. A deep
  * stop (ancient city, trial chambers) has its height too: B2…:x,z,key,y, or [x, z, name, y]; it counts as reached
- * within 10 blocks in height as well. /route keys (or Mod Menu's config button): a key or combo (Ctrl + Shift + L) for next
+ * within 10 blocks in height as well. /route gui (or Mod Menu's config button, or its key in Controls): a key or combo (Ctrl + Shift + L) for next
  * stop, stop before, show or hide, caught by mixin/KeyboardHandlerMixin.
  * /route save, /route load: routes kept by name. Nothing is sent to the server, except what /route share writes in the
  * chat (the route's command, which the mod turns into a link to click for the players who have it).
@@ -99,12 +101,12 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static int next = 0;   // the stop to go to
 	private static String dim = "minecraft:overworld";
 	private static boolean shown = true;
-	private static Screen pending = null;   // /route paste alone, /route gui: the window opens on the next tick (the chat closes first)
+	private static Screen pending = null;   // /route paste alone, /route gui, /route edit: the window opens on the next tick (the chat closes first)
 	private static float hudX = -1, hudY = -1;   // where the box is: its middle across and its top, as parts of the screen (-1: top middle)
 	private static float hudScale = 1;   // the box's size (0.5 to 3)
 	private static int hudColor = 0xFFFF55;   // its text's colour (yellow)
 	private static int boxL, boxT, boxW, boxH, baseW, baseH;   // the box as last drawn (gui pixels) and at size 1, to grab it in /route gui
-	private static long editFrame = 0;   // last frame /route gui drew the box: the HUD leaves it to the window then
+	private static long editFrame = 0;   // last frame /route edit drew the box: the HUD leaves it to the window then
 	private static String code = null;   // the code the route was loaded from (for /route share)
 	private static final Map<String, JsonObject> SAVED = new LinkedHashMap<>();   // /route save: routes by name
 	private static final Pattern SHARED = Pattern.compile("/route paste (B2[one]:[0-9a-z,;_\\-]+|BSR1:[A-Za-z0-9+/=]+)");
@@ -120,6 +122,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static final String[] ACTIONS = { "Next stop", "Stop before", "Show / hide the route" };
 	private static final Combo[] COMBOS = new Combo[3];   // the keys of the actions above, null: none (the start)
 	private static int held = -1;   // the key being held: its repeats don't count again
+	private static KeyMapping keyGui;   // Options > Controls: opens /route gui (no key at first)
 
 	@Override
 	public void onInitializeClient() {
@@ -133,7 +136,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 						.then(ClientCommands.literal("list").executes(c -> list(c.getSource())))
 						.then(ClientCommands.literal("hide").executes(c -> show(c.getSource(), false)))
 						.then(ClientCommands.literal("show").executes(c -> show(c.getSource(), true)))
-						.then(ClientCommands.literal("gui").executes(c -> {
+						.then(ClientCommands.literal("edit").executes(c -> {
 							pending = new MoveScreen(null);
 							return 1;
 						}))
@@ -145,11 +148,13 @@ public class BaseScoutRoute implements ClientModInitializer {
 						.then(ClientCommands.literal("delete").then(ClientCommands.argument("name", StringArgumentType.greedyString()).suggests((c, b) -> SharedSuggestionProvider.suggest(SAVED.keySet(), b))
 								.executes(c -> deleteSaved(c.getSource(), StringArgumentType.getString(c, "name")))))
 						.then(ClientCommands.literal("share").executes(c -> share(c.getSource())))
-						.then(ClientCommands.literal("keys").executes(c -> {
+						.then(ClientCommands.literal("gui").executes(c -> {
 							pending = new KeysScreen(null);
 							return 1;
 						}))
 						.then(ClientCommands.literal("clear").executes(c -> clear(c.getSource())))));
+		keyGui = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.basescout_route.open_gui", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(),
+				KeyMapping.Category.register(Identifier.fromNamespaceAndPath("basescout_route", "route"))));
 		ClientReceiveMessageEvents.CHAT.register((message, signed, sender, type, time) -> seen(message));
 		ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
 			if (!overlay) seen(message);
@@ -163,9 +168,9 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static int help(FabricClientCommandSource src) {
 		src.sendFeedback(Component.literal("Base Scout Route: on the site, press Mod in the Route panel, then in the chat Ctrl+V and Enter "
 				+ "(a long route: /route paste, then paste it in the window).\n"
-				+ "/route next, /route back: skip a stop or go back one · /route list · /route hide, /route show · /route gui: move, resize or recolour the box · "
+				+ "/route next, /route back: skip a stop or go back one · /route list · /route hide, /route show · /route edit: move, resize or recolour the box · "
 				+ "/route save <name>, /route load [name], /route delete <name>: routes kept by name · /route share: in the chat, for the others · /route clear\n"
-				+ "/route keys: keys (or combos such as Ctrl + Shift + L) for next, back and show / hide"));
+				+ "/route gui: the settings (keys or combos such as Ctrl + Shift + L for next, back and show / hide; Edit the box)"));
 		return 1;
 	}
 
@@ -423,6 +428,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			mc.gui.setScreen(pending);
 			pending = null;
 		}
+		while (keyGui.consumeClick()) if (mc.gui.screen() == null) mc.gui.setScreen(new KeysScreen(null));
 		while (!INCOMING.isEmpty() && mc.player != null) {
 			String c = INCOMING.remove(0);
 			mc.player.sendSystemMessage(Component.literal("[Base Scout Route: click to load this route]").withStyle(ChatFormatting.GREEN)
@@ -442,9 +448,9 @@ public class BaseScoutRoute implements ClientModInitializer {
 		}
 	}
 
-	/** Top of the screen (or where /route gui put it): the game's arrow turned towards the stop (as you face), its number, name and distance. */
+	/** Top of the screen (or where /route edit put it): the game's arrow turned towards the stop (as you face), its number, name and distance. */
 	private static void hud(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
-		if (System.currentTimeMillis() - editFrame > 250) box(graphics, false);   // while /route gui is open, its window draws the box
+		if (System.currentTimeMillis() - editFrame > 250) box(graphics, false);   // while /route edit is open, its window draws the box
 	}
 
 	private static void box(GuiGraphicsExtractor graphics, boolean edit) {
@@ -454,7 +460,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		if (!live && !edit) return;
 		String text;
 		double rel = Double.NaN;   // degrees to turn, positive: to the right
-		if (!live) {   // /route gui without a route: an example to place
+		if (!live) {   // /route edit without a route: an example to place
 			text = "1/3  Village · 250 blocks";
 			rel = 0;
 		} else if (next >= STOPS.size()) {
@@ -502,6 +508,11 @@ public class BaseScoutRoute implements ClientModInitializer {
 			for (int cx : new int[] { left, left + bw }) for (int cy : new int[] { top, top + bh }) {
 				graphics.fill(cx - 3, cy - 3, cx + 3, cy + 3, 0xFF000000);
 				graphics.fill(cx - 2, cy - 2, cx + 2, cy + 2, 0xFFFFFFFF);
+			}
+			int mx = left + bw / 2;   // and a wider one in the middle of the top and of the bottom: resizes it around its middle
+			for (int cy : new int[] { top, top + bh }) {
+				graphics.fill(mx - 6, cy - 3, mx + 6, cy + 3, 0xFF000000);
+				graphics.fill(mx - 5, cy - 2, mx + 5, cy + 2, 0xFFFFFFFF);
 			}
 		}
 	}
@@ -565,10 +576,10 @@ public class BaseScoutRoute implements ClientModInitializer {
 		return Math.round((r + m) * 255) << 16 | Math.round((g + m) * 255) << 8 | Math.round((b + m) * 255);
 	}
 
-	/** /route gui: drag the box anywhere, its corners to resize it, the colour wheel for its text. Reset: top middle, size 1, yellow. */
+	/** /route edit: drag the box anywhere, its corners to resize it, the colour wheel for its text. Reset: top middle, size 1, yellow. */
 	static class MoveScreen extends Screen {
 		private static final int R = 30;   // the wheel's radius
-		private int drag = 0;   // 1 moving, 2 resizing (a corner), 4 wheel, 5 brightness
+		private int drag = 0;   // 1 moving, 2 resizing (a corner), 3 resizing around the middle (top or bottom handle), 4 wheel, 5 brightness
 		private double grabX, grabY;   // moving: where the box was grabbed; resizing: the opposite corner, which stays put
 		private boolean right, bottom;   // resizing: which corner is dragged
 		private float hue, sat, val;
@@ -618,7 +629,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
 			super.extractRenderState(graphics, mouseX, mouseY, delta);
 			int y = this.height / 2 - 30;
-			graphics.centeredText(this.font, "Drag the box to move it, its corners to resize it", this.width / 2, y - 26, 0xFFFFFFFF);
+			graphics.centeredText(this.font, "Drag the box to move it, a corner or the middle handles to resize it", this.width / 2, y - 26, 0xFFFFFFFF);
 			graphics.centeredText(this.font, "Text colour below · Reset: top, normal size, yellow · Done or Esc", this.width / 2, y - 14, 0xFFAAAAAA);
 			for (int dy = -R; dy < R; dy += 2) for (int dx = -R; dx < R; dx += 2) {   // the wheel: hue around, saturation outwards
 				double d = Math.hypot(dx + 1, dy + 1);
@@ -660,6 +671,10 @@ public class BaseScoutRoute implements ClientModInitializer {
 				drag = 2;
 				grabX = right ? boxL : boxL + boxW;
 				grabY = bottom ? boxT : boxT + boxH;
+			} else if (Math.abs(mx - (boxL + boxW / 2.0)) <= 7 && (Math.abs(my - boxT) <= 4 || Math.abs(my - (boxT + boxH)) <= 4)) {
+				drag = 3;
+				grabX = boxL + boxW / 2.0;   // the middle, which stays put
+				grabY = boxT + boxH / 2.0;
 			} else if (mx >= boxL && mx <= boxL + boxW && my >= boxT && my <= boxT + boxH) {
 				drag = 1;
 				grabX = mx - boxL;
@@ -679,6 +694,10 @@ public class BaseScoutRoute implements ClientModInitializer {
 				double w = baseW * hudScale, h = baseH * hudScale, left = right ? grabX : grabX - w, top = bottom ? grabY : grabY - h;
 				hudX = (float) ((left + w / 2) / this.width);
 				hudY = (float) (top / this.height);
+			} else if (drag == 3) {   // the box grows or shrinks around its middle
+				hudScale = (float) Math.max(0.5, Math.min(3, 2 * Math.abs(my - grabY) / baseH));
+				hudX = (float) (grabX / this.width);
+				hudY = (float) ((grabY - baseH * hudScale / 2) / this.height);
 			} else {
 				double left = Math.max(0, Math.min(this.width - boxW, mx - grabX)), top = Math.max(0, Math.min(this.height - boxH, my - grabY));
 				hudX = (float) ((left + boxW / 2.0) / this.width);
@@ -704,14 +723,14 @@ public class BaseScoutRoute implements ClientModInitializer {
 	}
 
 	/** /route paste alone: a box to paste a code of any length in (the chat stops at 256 characters). */
-	/** /route keys, or Mod Menu's config button: a key for each action, with Ctrl / Shift / Alt if wanted. */
+	/** /route gui, Mod Menu's config button or its key in Controls: a key for each action, with Ctrl / Shift / Alt if wanted. */
 	static class KeysScreen extends Screen {
 		private final Screen parent;
 		private final Button[] buttons = new Button[3];
 		private int waiting = -1;   // the action whose key is being picked
 
 		KeysScreen(Screen parent) {
-			super(Component.literal("Base Scout Route: keys"));
+			super(Component.literal("Base Scout Route"));
 			this.parent = parent;
 		}
 
@@ -749,7 +768,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
 			super.extractRenderState(graphics, mouseX, mouseY, delta);
 			int y = this.height / 2 - 40;
-			graphics.centeredText(this.font, "Base Scout Route: keys", this.width / 2, y - 34, 0xFFFFFFFF);
+			graphics.centeredText(this.font, "Base Scout Route", this.width / 2, y - 34, 0xFFFFFFFF);
 			graphics.centeredText(this.font, "Click one, then press a key, or a combo such as Ctrl + Shift + L (Esc: cancel)", this.width / 2, y - 20, 0xFFAAAAAA);
 			for (int i = 0; i < 3; i++) graphics.text(this.font, ACTIONS[i], this.width / 2 - 170, y + i * 24 + 6, 0xFFFFFFFF);
 		}

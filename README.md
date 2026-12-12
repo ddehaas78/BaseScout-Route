@@ -15,7 +15,7 @@ A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base S
 
    ![The window that /route paste opens](docs/window.png)
 
-3. The next stop shows at the top of the screen (or wherever you put it with `/route gui`): the game's arrow (the bow's) turning smoothly towards it as you look around, its number, its name and how far it is (and the height to reach, `Y -51`, for an ancient city or trial chambers). A beam of the box's colour stands at the stop, so you can see it in the world (far away: in its direction).
+3. The next stop shows at the top of the screen (or wherever you put it with `/route edit`): the game's arrow (the bow's) turning smoothly towards it as you look around, its number, its name and how far it is (and the height to reach, `Y -51`, for an ancient city or trial chambers). A beam of the box's colour stands at the stop, so you can see it in the world (far away: in its direction).
 
    ![The next stop at the top of the screen](docs/hud.png)
 
@@ -33,16 +33,16 @@ A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base S
 | `/route list` | Lists every stop in the chat: the ones done in grey (✔), the next one in yellow (➜) with how far it is, the others with the length of each leg (+695). |
 | `/route hide` | Hides the top of the screen. |
 | `/route show` | Shows them again. |
-| `/route gui` | Opens a window to change the box at the top of the screen: drag it with the mouse wherever you want it, drag one of its corners (the small white squares) to make it bigger or smaller, and pick its text's colour on the colour wheel (with a brightness bar next to it). **Reset** puts it back at the top middle, normal size, yellow; **Done** or Esc closes. All of it is kept. |
+| `/route edit` | Opens a window to change the box at the top of the screen: drag it with the mouse wherever you want it, drag one of its corners (the small white squares) to make it bigger or smaller (or the wider handle in the middle of its top or bottom, to resize it around its middle), and pick its text's colour on the colour wheel (with a brightness bar next to it). **Reset** puts it back at the top middle, normal size, yellow; **Done** or Esc closes. All of it is kept. |
 | `/route save <name>` | Keeps the route under that name (with where you are in it). |
 | `/route load` | Lists the saved routes: click one to load it. |
 | `/route load <name>` | Loads a saved route (Tab suggests the names). |
 | `/route delete <name>` | Deletes a saved route. |
-| `/route keys` | Opens the window to pick the route's keys (see below). |
+| `/route gui` | Opens the settings window: the route's keys, and **Edit the box** (see below). |
 | `/route share` | Writes the route in the chat (`/route paste …`): the players who have the mod get a link under it to load it with a click. Only a route that fits in the chat (256 characters). |
 | `/route clear` | Deletes the route. |
 
-**Keys**: `/route keys` (or, with [Mod Menu](https://modrinth.com/mod/modmenu) 21.0.0 or newer, the mod's config button) opens the mod's own keys window: a key for next stop, stop before, and show / hide, alone or with Ctrl / Shift / Alt (for example Ctrl + Shift + L). Click an action, then press the keys; **Clear** takes the key off; none is set at first. **Edit the box** opens `/route gui` from there (place, size, colour) (in a world), and **Done** in it comes back to the keys. A key used by the route does nothing else in the game, so a combo is safer than a key alone.
+**Keys**: `/route gui` opens the mod's own settings window. So does a key you can pick in **Options › Controls › Key Binds › Base Scout Route** (none at first), and, with [Mod Menu](https://modrinth.com/mod/modmenu) 21.0.0 or newer, the mod's config button. In it: a key for next stop, stop before, and show / hide, alone or with Ctrl / Shift / Alt (for example Ctrl + Shift + L). Click an action, then press the keys; **Clear** takes the key off; none is set at first. **Edit the box** opens `/route edit` from there (place, size, colour) (in a world), and **Done** in it comes back to the keys. A key used by the route does nothing else in the game, so a combo is safer than a key alone.
 
 ![/route list in the chat](docs/list.png)
 
@@ -69,6 +69,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
+| 1.13.0 | `/route gui` is now the settings window (keys, Edit the box) and the old `/route gui` is `/route edit`. A key in Controls (none at first) opens the settings window. `/route edit`: a wider handle in the middle of the box's top and bottom resizes it around its middle |
 | 1.12.0 | The keys window (`/route keys`, Mod Menu's config button) has an **Edit the box** button that opens `/route gui`; its Done comes back to the keys |
 | 1.11.0 | `/route gui`: small white squares on the box's corners, drag one to resize it (the opposite corner stays put), instead of the handles on its sides |
 | 1.10.0 | The keys have their own window (`/route keys`, or Mod Menu's config button) instead of the game's Controls, and can be combos such as Ctrl + Shift + L. Keys picked in Controls with 1.9.x are not carried over: pick them again |
