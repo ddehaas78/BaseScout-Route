@@ -70,6 +70,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
+| 1.24.1 | Team: someone who logs off leaves the squad (the others are told; a leader logging off hands it to the next A to Z), and nothing is sent to players who aren't online, so no more "No player was found" |
 | 1.24.0 | Team: **Send route to squad** goes only to those who don't have your route yet, with its name (saved routes keep theirs); a route received shows on the Team page (**Load it** / **Ignore**, ✉ on the Team tab), not in the chat. The Team page lists the squad apart from your friends: who has your route, the last stop each reached. Whoever starts a squad leads it (inviting someone doesn't make you leader): the leader can **Kick** (click twice); if the leader leaves, the next one A to Z leads. F9 now really opens `/route gui` (1.23.0's F9 was set right on the first world joined) |
 | 1.23.0 | Team: **Send route to squad** (they get [Load it] in the chat), and on the Route page, ✔ and the names of the squad members who reached each stop. Both can be turned off in Sounds and tips (Squad routes, Squad marks). F9 opens `/route gui` by default |
 | 1.22.0 | `/route gui` › **Team**: add your friends who have the mod, invite them to your squad (they get [Accept] [Decline] in the chat, or on their Team page), leave the squad. When someone in the squad reaches a stop, the others get a message and a sound. It goes by private message (`/msg`), which the mod keeps out of the chat; nothing is needed on the server |

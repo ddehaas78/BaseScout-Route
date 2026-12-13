@@ -415,6 +415,12 @@ public class BaseScoutRoute implements ClientModInitializer {
 		if (to.matches("[A-Za-z0-9_]{1,16}")) OUTBOX.add("msg " + to + " BSR! " + what);
 	}
 
+	/** In the server's player list. */
+	private static boolean online(String name) {
+		Minecraft mc = Minecraft.getInstance();
+		return mc.getConnection() != null && mc.getConnection().getPlayerInfo(name) != null;
+	}
+
 	private static void tell(Minecraft mc, String text) {
 		if (mc.player != null) mc.player.sendSystemMessage(Component.literal(text).withStyle(ChatFormatting.AQUA));
 	}
@@ -715,6 +721,15 @@ public class BaseScoutRoute implements ClientModInitializer {
 		}
 		if (!SQUAD.isEmpty() && mc.player != null && --haveWait <= 0) {   // tell the squad which route we have, when it changes
 			haveWait = 40;
+			for (String m : new ArrayList<>(SQUAD)) if (!online(m)) {   // logged off (not in the player list): out of the squad
+				SQUAD.remove(m);
+				HAVE.remove(m);
+				LAST.remove(m);
+				if (m.equals(leader)) newLeader();
+				save();
+				tell(mc, m + " left your squad (offline)" + (me().equals(leader) && !SQUAD.isEmpty() ? ": you lead it now" : ""));
+			}
+			if (SQUAD.isEmpty()) leader = null;
 			String h = myHave();
 			if (!h.equals(haveSent)) {
 				haveSent = h;
@@ -723,8 +738,11 @@ public class BaseScoutRoute implements ClientModInitializer {
 		}
 		if (outWait > 0) outWait--;
 		else if (!OUTBOX.isEmpty() && mc.getConnection() != null) {
-			mc.getConnection().sendCommand(OUTBOX.poll());
-			outWait = 10;
+			String c = OUTBOX.poll();
+			if (online(c.split(" ")[1])) {   // "msg name …": not to someone gone (the server would answer "No player was found")
+				mc.getConnection().sendCommand(c);
+				outWait = 10;
+			}
 		}
 		while (!INCOMING.isEmpty() && mc.player != null) {
 			String c = INCOMING.remove(0);
