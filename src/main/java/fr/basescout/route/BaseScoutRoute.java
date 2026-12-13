@@ -830,6 +830,18 @@ public class BaseScoutRoute implements ClientModInitializer {
 				}).pos(x - 122 + t * 124, top + 14).size(120, 20).build());
 				tab.active = page != t;   // the open one
 			}
+			Button wipe = this.addRenderableWidget(Button.builder(Component.literal("\u0000clear".equals(sure) ? "Sure?" : "Clear route"), b -> {   // the route now (clicked twice)
+				if ("\u0000clear".equals(sure)) {
+					STOPS.clear();
+					next = 0;
+					code = null;
+					save();
+					status = "Route cleared";
+					sure = null;
+				} else sure = "\u0000clear";
+				reopen();
+			}).pos(x + 126, top + 14).size(76, 20).build());
+			wipe.active = !STOPS.isEmpty();
 			if (page == 0) keysPage(x);
 			else routesPage(x);
 			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).pos(x + 34, top + 196).size(66, 20).build());
