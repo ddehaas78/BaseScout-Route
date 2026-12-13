@@ -4,12 +4,15 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -135,6 +138,11 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static int mark = 0;   // at the next stop (/route gui): 0 a beam, 1 a square on the ground, 2 nothing
 	private static boolean ding = true, closeAlert = true, netherTip = true;   // (/route gui) a bell on reaching a stop, a chime when it comes into the render distance, the Nether's shorter way in the box
 	private static Stop closeSaid = null;   // the stop the chime was for
+	private static final List<String> FRIENDS = new ArrayList<>();   // (/route gui > Team) players with the mod
+	private static final Set<String> SQUAD = new LinkedHashSet<>(), INVITED = new LinkedHashSet<>(), INVITES = new LinkedHashSet<>();   // the squad, invites sent and not answered, invites received
+	private static final ArrayDeque<String> OUTBOX = new ArrayDeque<>();   // /msg commands to send, one every half second (servers dislike bursts)
+	private static int outWait = 0;
+	private static final Pattern TEAM = Pattern.compile("BSR! (invite|join|decline|squad|leave|reached) ([A-Za-z0-9_]{1,16})(?: (.*))?");
 	private static long doneAt = 0;   // when the route was finished: "Route done" shows 5 seconds, then the box hides
 	private static final boolean[] SHOW = { true, true, true, true };   // in the box (/route gui): the stop's number, its name, how far, its height
 
@@ -162,6 +170,15 @@ public class BaseScoutRoute implements ClientModInitializer {
 						.then(ClientCommands.literal("delete").then(ClientCommands.argument("name", StringArgumentType.greedyString()).suggests((c, b) -> SharedSuggestionProvider.suggest(SAVED.keySet(), b))
 								.executes(c -> deleteSaved(c.getSource(), StringArgumentType.getString(c, "name")))))
 						.then(ClientCommands.literal("share").executes(c -> share(c.getSource())))
+						.then(ClientCommands.literal("team")   // the chat's [Accept] / [Decline] on an invite
+								.then(ClientCommands.literal("accept").then(ClientCommands.argument("name", StringArgumentType.word()).executes(c -> {
+									accept(StringArgumentType.getString(c, "name"));
+									return 1;
+								})))
+								.then(ClientCommands.literal("decline").then(ClientCommands.argument("name", StringArgumentType.word()).executes(c -> {
+									decline(StringArgumentType.getString(c, "name"));
+									return 1;
+								}))))
 						.then(ClientCommands.literal("gui").executes(c -> {
 							pending = new KeysScreen(null);
 							return 1;
@@ -169,6 +186,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 						.then(ClientCommands.literal("clear").executes(c -> clear(c.getSource())))));
 		keyGui = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.basescout_route.open_gui", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(),
 				KeyMapping.Category.register(Identifier.fromNamespaceAndPath("basescout_route", "route"))));
+		ClientReceiveMessageEvents.ALLOW_CHAT.register((message, signed, sender, type, time) -> !team(message));   // a friend's mod's /msg: read, and kept out of the chat
+		ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> overlay || !team(message));
 		ClientReceiveMessageEvents.CHAT.register((message, signed, sender, type, time) -> seen(message));
 		ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
 			if (!overlay) seen(message);
@@ -369,6 +388,103 @@ public class BaseScoutRoute implements ClientModInitializer {
 	}
 
 	/** The route in the chat, as the command that loads it: players with the mod get a link to click under it. */
+	private static String me() {
+		return Minecraft.getInstance().player == null ? "" : Minecraft.getInstance().player.getName().getString();
+	}
+
+	/** A message to a friend's mod, by /msg (sent by tick, one every half second). */
+	private static void send(String to, String what) {
+		if (to.matches("[A-Za-z0-9_]{1,16}")) OUTBOX.add("msg " + to + " BSR! " + what);
+	}
+
+	private static void tell(Minecraft mc, String text) {
+		if (mc.player != null) mc.player.sendSystemMessage(Component.literal(text).withStyle(ChatFormatting.AQUA));
+	}
+
+	private static void ping(Minecraft mc) {
+		mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_PLING, 1.0F));
+	}
+
+	static void invite(String name) {
+		INVITED.add(name);
+		send(name, "invite " + me());
+	}
+
+	static void accept(String from) {
+		Minecraft mc = Minecraft.getInstance();
+		if (!INVITES.remove(from)) {
+			tell(mc, "No invite from " + from + " now");
+			return;
+		}
+		SQUAD.add(from);
+		save();
+		send(from, "join " + me());
+		tell(mc, "You joined " + from + "'s squad");
+	}
+
+	static void decline(String from) {
+		if (INVITES.remove(from)) send(from, "decline " + me());
+	}
+
+	static void leave() {
+		for (String m : SQUAD) send(m, "leave " + me());
+		SQUAD.clear();
+		save();
+	}
+
+	/** A team message (a friend's mod's /msg, or the server's copy of ours): handled; true hides it from the chat. */
+	private static boolean team(Component message) {
+		String t = message.getString();
+		int at = t.indexOf("BSR! ");
+		if (at < 0) return false;
+		Minecraft mc = Minecraft.getInstance();
+		Matcher m = TEAM.matcher(t.substring(at));
+		if (!m.find() || mc.player == null) return true;
+		String what = m.group(1), from = m.group(2), rest = m.group(3) == null ? "" : m.group(3).trim();
+		if (from.equalsIgnoreCase(me())) return true;   // what we sent, shown back by the server
+		switch (what) {
+			case "invite" -> {
+				INVITES.add(from);
+				mc.player.sendSystemMessage(Component.literal("✉ " + from + " invites you to their squad  ").withStyle(ChatFormatting.AQUA)
+						.append(Component.literal("[Accept]").withStyle(ChatFormatting.GREEN).withStyle(st -> st.withClickEvent(new ClickEvent.RunCommand("/route team accept " + from))))
+						.append(Component.literal(" "))
+						.append(Component.literal("[Decline]").withStyle(ChatFormatting.RED).withStyle(st -> st.withClickEvent(new ClickEvent.RunCommand("/route team decline " + from)))));
+				ping(mc);
+			}
+			case "join" -> {
+				if (INVITED.remove(from)) {
+					SQUAD.add(from);
+					save();
+					tell(mc, from + " joined your squad");
+					String list = String.join(",", SQUAD);
+					for (String s : SQUAD) send(s, "squad " + me() + " " + list);   // everyone gets the whole squad
+				}
+			}
+			case "decline" -> {
+				if (INVITED.remove(from)) tell(mc, from + " declined your invite");
+			}
+			case "squad" -> {
+				if (SQUAD.contains(from)) {
+					for (String s : rest.split(",")) if (s.matches("[A-Za-z0-9_]{1,16}") && !s.equalsIgnoreCase(me())) SQUAD.add(s);
+					save();
+				}
+			}
+			case "leave" -> {
+				if (SQUAD.remove(from)) {
+					save();
+					tell(mc, from + " left your squad");
+				}
+			}
+			default -> {   // reached
+				if (SQUAD.contains(from)) {
+					tell(mc, "★ " + from + " reached " + rest);
+					ping(mc);
+				}
+			}
+		}
+		return true;
+	}
+
 	private static int share(FabricClientCommandSource src) {
 		if (STOPS.isEmpty()) return none(src);
 		if (!shareRoute(routeJson())) {
@@ -423,6 +539,9 @@ public class BaseScoutRoute implements ClientModInitializer {
 
 	/** Joining a server or world: its own route comes back (none if it never had one; the very first one keeps the route there was). */
 	private static void joined(Minecraft mc) {
+		OUTBOX.clear();   // messages for the last server stay there
+		INVITED.clear();
+		INVITES.clear();
 		String k = worldKey(mc);
 		if (k == null || k.equals(world)) return;
 		JsonObject o = WORLDS.get(k);
@@ -471,6 +590,11 @@ public class BaseScoutRoute implements ClientModInitializer {
 			pending = null;
 		}
 		while (keyGui.consumeClick()) if (mc.gui.screen() == null) mc.gui.setScreen(new KeysScreen(null));
+		if (outWait > 0) outWait--;
+		else if (!OUTBOX.isEmpty() && mc.getConnection() != null) {
+			mc.getConnection().sendCommand(OUTBOX.poll());
+			outWait = 10;
+		}
 		while (!INCOMING.isEmpty() && mc.player != null) {
 			String c = INCOMING.remove(0);
 			mc.player.sendSystemMessage(Component.literal("[Base Scout Route: click to load this route]").withStyle(ChatFormatting.GREEN)
@@ -483,6 +607,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			next++;
 			if (next >= STOPS.size()) doneAt = System.currentTimeMillis();
 			save();
+			for (String m : SQUAD) send(m, "reached " + me() + " " + s.name() + " (" + next + "/" + STOPS.size() + ")");
 			if (ding) mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL, 1.0F));
 			MutableComponent msg = Component.literal("✔ Reached ").withStyle(ChatFormatting.GREEN).append(Component.literal(s.name()).withStyle(ChatFormatting.WHITE));
 			mc.player.sendSystemMessage(next < STOPS.size()
@@ -815,6 +940,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 	/** /route gui, Mod Menu's config button or its key in Controls: a key for each action, with Ctrl / Shift / Alt if wanted. */
 	static class KeysScreen extends Screen {
 		private static int page = 0, savedPage = 0, stopPage = 0;   // the page (0 route, 1 keys, 2 display, 3 sounds and tips, 4 saved routes), the pages of saved routes and of stops
+		private static String friend = "";   // the friend's name being typed (Team)
+		private static int teamPage = 0;
 		private static String renaming = null, newName = "";   // the saved route being renamed (its name becomes a box), and the name typed
 		private static String status = "", name = "", sure = null;   // a word after an action, the name being typed, the route whose Delete was clicked once
 		private final Screen parent;
@@ -831,14 +958,15 @@ public class BaseScoutRoute implements ClientModInitializer {
 		protected void init() {
 			int x = this.width / 2, sx = x - 214;
 			top = Math.max(4, this.height / 2 - 108);
-			String[] tabs = { "Route", "Keys", "Display", "Sounds and tips", "Saved routes (" + SAVED.size() + ")" };
-			for (int t = 0; t < 5; t++) {   // the sidebar
+			String[] tabs = { "Route", "Keys", "Display", "Sounds and tips", "Saved routes (" + SAVED.size() + ")", "Team (" + SQUAD.size() + ")" };
+			for (int t = 0; t < 6; t++) {   // the sidebar
 				int p = t;
 				Button tab = this.addRenderableWidget(Button.builder(Component.literal(tabs[t]), b -> {
 					page = p;
 					status = "";
 					sure = null;
 					renaming = null;
+					status = "";
 					reopen();
 				}).pos(sx, top + 16 + t * 24).size(130, 20).build());
 				tab.active = page != t;   // the open one
@@ -856,13 +984,91 @@ public class BaseScoutRoute implements ClientModInitializer {
 			}).pos(sx, top + 172).size(130, 20).build());
 			wipe.active = !STOPS.isEmpty();
 			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).pos(sx, top + 196).size(130, 20).build());
-			page = Math.max(0, Math.min(4, page));
+			page = Math.max(0, Math.min(5, page));
 			int cx = x - 66;   // the page, right of the sidebar
 			if (page == 0) stopsPage(cx);
 			else if (page == 1) keysPage(cx);
 			else if (page == 2) displayPage(cx);
 			else if (page == 3) soundsPage(cx);
-			else routesPage(cx);
+			else if (page == 4) routesPage(cx);
+			else teamPage(cx);
+		}
+
+		/** Friends (with the mod): add, invite to the squad, remove; invites received: accept, decline; leave the squad. */
+		private void teamPage(int cx) {
+			boolean in = Minecraft.getInstance().player != null;
+			EditBox box = new EditBox(this.font, cx, top + 34, 172, 20, Component.literal("Friend's name"));
+			box.setMaxLength(16);
+			box.setValue(friend);
+			box.setResponder(v -> friend = v);
+			this.addRenderableWidget(box);
+			this.addRenderableWidget(Button.builder(Component.literal("Add friend"), b -> {
+				String f = friend.trim();
+				if (!f.matches("[A-Za-z0-9_]{1,16}")) status = "Type a player's name";
+				else if (FRIENDS.stream().anyMatch(f::equalsIgnoreCase)) status = f + " is already there";
+				else {
+					FRIENDS.add(f);
+					save();
+					status = "Added " + f;
+					friend = "";
+				}
+				reopen();
+			}).pos(cx + 176, top + 34).size(104, 20).build());
+			List<String[]> rows = teamRows();
+			int pages = Math.max(1, (rows.size() + 4) / 5);
+			teamPage = Math.max(0, Math.min(teamPage, pages - 1));
+			for (int i = 0; i < 5 && teamPage * 5 + i < rows.size(); i++) {
+				String[] r = rows.get(teamPage * 5 + i);
+				String n = r[1];
+				int ry = top + 62 + i * 22;
+				if (r[0].equals("invite")) {
+					this.addRenderableWidget(Button.builder(Component.literal("Accept"), b -> {
+						accept(n);
+						status = "You joined " + n + "'s squad";
+						reopen();
+					}).pos(cx + 176, ry).size(50, 20).build());
+					this.addRenderableWidget(Button.builder(Component.literal("Decline"), b -> {
+						decline(n);
+						status = "";
+						reopen();
+					}).pos(cx + 228, ry).size(52, 20).build());
+				} else {
+					Button inv = this.addRenderableWidget(Button.builder(Component.literal("Invite"), b -> {
+						invite(n);
+						status = "Invite sent to " + n;
+						reopen();
+					}).pos(cx + 176, ry).size(50, 20).build());
+					inv.active = in && !SQUAD.contains(n) && !INVITED.contains(n);
+					this.addRenderableWidget(Button.builder(Component.literal("Remove"), b -> {
+						FRIENDS.remove(n);
+						save();
+						status = "Removed " + n;
+						reopen();
+					}).pos(cx + 228, ry).size(52, 20).build());
+				}
+			}
+			Button out = this.addRenderableWidget(Button.builder(Component.literal("Leave squad"), b -> {
+				leave();
+				status = "You left the squad";
+				reopen();
+			}).pos(cx, top + 196).size(100, 20).build());
+			out.active = in && !SQUAD.isEmpty();
+			if (pages > 1) for (int d = -1; d <= 1; d += 2) {
+				int by = d;
+				Button turn = this.addRenderableWidget(Button.builder(Component.literal(d < 0 ? "<" : ">"), b -> {
+					teamPage += by;
+					reopen();
+				}).pos(d < 0 ? cx + 176 : cx + 260, top + 196).size(20, 20).build());
+				turn.active = d < 0 ? teamPage > 0 : teamPage < pages - 1;
+			}
+		}
+
+		/** The Team page's rows: invites received first, then friends. */
+		private static List<String[]> teamRows() {
+			List<String[]> rows = new ArrayList<>();
+			for (String n : INVITES) rows.add(new String[] { "invite", n });
+			for (String n : FRIENDS) rows.add(new String[] { "friend", n });
+			return rows;
 		}
 
 		/** The route's stops (4 a page): Go makes one the next stop. */
@@ -1122,7 +1328,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			graphics.fill(cx - 7, top, cx - 6, top + 216, 0xFF555555);   // between the sidebar and the page
 			super.extractRenderState(graphics, mouseX, mouseY, delta);
 			graphics.text(this.font, "Base Scout Route", x - 214, top + 2, 0xFFFFFFFF);
-			graphics.text(this.font, new String[] { "Route", "Keys", "Display", "Sounds and tips", "Saved routes" }[page], cx, top + 2, 0xFFFFD85A);
+			graphics.text(this.font, new String[] { "Route", "Keys", "Display", "Sounds and tips", "Saved routes", "Team" }[page], cx, top + 2, 0xFFFFD85A);
 			if (page == 0) {
 				Minecraft mc = Minecraft.getInstance();
 				boolean here = mc.player != null && inDim(mc);
@@ -1160,6 +1366,24 @@ public class BaseScoutRoute implements ClientModInitializer {
 				graphics.text(this.font, "Ding: a bell on reaching a stop.", cx, top + 104, 0xFFAAAAAA);
 				graphics.text(this.font, "Close alert: when the stop comes in sight.", cx, top + 116, 0xFFAAAAAA);
 				graphics.text(this.font, "Nether tip: far away, the Nether's way.", cx, top + 128, 0xFFAAAAAA);
+			} else if (page == 5) {
+				graphics.text(this.font, status.isEmpty() ? "Your squad sees when you reach a stop (by /msg)." : status, cx, top + 18, status.isEmpty() ? 0xFFAAAAAA : 0xFF55FF55);
+				List<String[]> rows = teamRows();
+				if (rows.isEmpty()) graphics.text(this.font, "Add the friends who have the mod.", cx, top + 68, 0xFFAAAAAA);
+				for (int i = 0; i < 5 && teamPage * 5 + i < rows.size(); i++) {
+					String[] r = rows.get(teamPage * 5 + i);
+					int ry = top + 68 + i * 22;
+					if (r[0].equals("invite")) graphics.text(this.font, "✉ " + r[1] + " invites you", cx, ry, 0xFF55FFFF);
+					else {
+						graphics.text(this.font, r[1], cx, ry, 0xFFFFFFFF);
+						String st = SQUAD.contains(r[1]) ? "in your squad" : INVITED.contains(r[1]) ? "invited" : "";
+						if (!st.isEmpty()) graphics.text(this.font, st, cx + 6 + this.font.width(r[1]), ry, SQUAD.contains(r[1]) ? 0xFF55FF55 : 0xFFAAAAAA);
+					}
+				}
+				String sq = "Squad: " + (SQUAD.isEmpty() ? "nobody yet" : String.join(", ", SQUAD));
+				graphics.text(this.font, sq.length() > 46 ? sq.substring(0, 45) + "…" : sq, cx, top + 182, 0xFFAAAAAA);
+				int pages = Math.max(1, (rows.size() + 4) / 5);
+				if (pages > 1) graphics.centeredText(this.font, (teamPage + 1) + "/" + pages, cx + 228, top + 202, 0xFFAAAAAA);
 			} else {
 				graphics.text(this.font, STOPS.isEmpty() ? "No route now: paste one from the site."
 						: "This route: " + STOPS.size() + " stops · " + dimName() + " · stop " + Math.min(next + 1, STOPS.size()), cx, top + 18, 0xFFAAAAAA);
@@ -1289,6 +1513,11 @@ public class BaseScoutRoute implements ClientModInitializer {
 		o.addProperty("ding", ding);
 		o.addProperty("close", closeAlert);
 		o.addProperty("nethertip", netherTip);
+		JsonArray fr = new JsonArray(), sq = new JsonArray();
+		FRIENDS.forEach(fr::add);
+		SQUAD.forEach(sq::add);
+		o.add("friends", fr);
+		o.add("squad", sq);
 		JsonArray show = new JsonArray();
 		for (boolean b : SHOW) show.add(b);
 		o.add("show", show);
@@ -1368,6 +1597,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 			if (o.has("ding")) ding = o.get("ding").getAsBoolean();   // 1.19.0 and later
 			if (o.has("close")) closeAlert = o.get("close").getAsBoolean();
 			if (o.has("nethertip")) netherTip = o.get("nethertip").getAsBoolean();
+			if (o.has("friends")) for (JsonElement e : o.getAsJsonArray("friends")) FRIENDS.add(e.getAsString());   // 1.22.0 and later
+			if (o.has("squad")) for (JsonElement e : o.getAsJsonArray("squad")) SQUAD.add(e.getAsString());
 			if (o.has("mark")) mark = Math.floorMod(o.get("mark").getAsInt(), 3);   // 1.16.0 and later
 			else if (o.has("beam") && !o.get("beam").getAsBoolean()) mark = 2;   // 1.14.0, 1.15.x: the beam turned off
 			if (o.has("show")) for (int i = 0; i < Math.min(4, o.getAsJsonArray("show").size()); i++) SHOW[i] = o.getAsJsonArray("show").get(i).getAsBoolean();

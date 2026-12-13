@@ -38,6 +38,7 @@ A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base S
 | `/route load` | Lists the saved routes: click one to load it. |
 | `/route load <name>` | Loads a saved route (Tab suggests the names). |
 | `/route delete <name>` | Deletes a saved route. |
+| `/route team accept <name>` · `/route team decline <name>` | Answers a squad invite (the chat's [Accept] / [Decline] run them). |
 | `/route gui` | Opens the settings window: the route's keys (with a button doing each one), what is shown, **Edit the box** (see below), and the **Saved routes** tab: save the route under a name, load or delete a saved one. |
 | `/route share` | Writes the route in the chat (`/route paste …`): the players who have the mod get a link under it to load it with a click. Only a route that fits in the chat (256 characters). |
 | `/route clear` | Deletes the route. |
@@ -69,6 +70,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
+| 1.22.0 | `/route gui` › **Team**: add your friends who have the mod, invite them to your squad (they get [Accept] [Decline] in the chat, or on their Team page), leave the squad. When someone in the squad reaches a stop, the others get a message and a sound. It goes by private message (`/msg`), which the mod keeps out of the chat; nothing is needed on the server |
 | 1.21.3 | MIT licence, in the mod and on GitHub, the same as on Modrinth |
 | 1.21.2 | Saved routes: **Rename** turns the name into a box; type the new one, then **OK** or Enter (Esc cancels) |
 | 1.21.1 | `/route gui` › Keys: **Open this window**, the same key as in Options › Controls (change one, the other follows). Saved routes: the stop count no longer runs under Load |
