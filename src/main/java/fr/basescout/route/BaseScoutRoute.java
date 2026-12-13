@@ -115,6 +115,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static float hudX = -1, hudY = -1;   // where the box is: its middle across and its top, as parts of the screen (-1: top middle)
 	private static float hudScale = 1;   // the box's size (0.5 to 3)
 	private static int hudColor = 0xFFFF55;   // its text's colour (yellow)
+	private static int hudBg = 0x90;   // its background's opacity (0 none, 255 solid)
 	private static int boxL, boxT, boxW, boxH, baseW, baseH;   // the box as last drawn (gui pixels) and at size 1, to grab it in /route gui
 	private static long editFrame = 0;   // last frame /route edit drew the box: the HUD leaves it to the window then
 	private static String code = null;   // the code the route was loaded from (for /route share)
@@ -143,7 +144,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static final ArrayDeque<String> OUTBOX = new ArrayDeque<>();   // /msg commands to send, one every half second (servers dislike bursts)
 	private static int outWait = 0;
 	private static final Pattern TEAM = Pattern.compile("BSR! (invite|join|decline|squad|leave|reached|route|have|kick) ([A-Za-z0-9_]{1,16})(?: (.*))?");
-	private static final Map<String, Set<String>> SQUAD_DONE = new LinkedHashMap<>();   // the stops ("x,z") each squad member reached (this session)
+	private static final Map<String, Map<String, Set<String>>> SQUAD_DONE = new LinkedHashMap<>();   // by route (its code's hash): the stops ("x,z") each squad member reached
 	private static boolean squadRoutes = true, squadMarks = true;
 	private static String routeName = null;   // the route's name, when saved or loaded under one (sent with it to the squad)
 	private static final Map<String, String> HAVE = new LinkedHashMap<>();   // the route each squad member has (its code's hash)
@@ -553,7 +554,13 @@ public class BaseScoutRoute implements ClientModInitializer {
 				if (SQUAD.contains(from)) {
 					String[] w = rest.split(" ", 3);
 					if (w.length == 3 && w[0].matches("-?\\d+") && w[1].matches("-?\\d+")) {
-						SQUAD_DONE.computeIfAbsent(from, k2 -> new LinkedHashSet<>()).add(w[0] + "," + w[1]);
+						// under our route when the stop is on it, else under theirs (to show once we load it)
+						boolean ours = STOPS.stream().anyMatch(s -> (s.x() + " " + s.z()).equals(w[0] + " " + w[1]));
+						String route = ours ? myHave() : HAVE.get(from);
+						if (route != null) {
+							SQUAD_DONE.computeIfAbsent(route, k2 -> new LinkedHashMap<>()).computeIfAbsent(from, k2 -> new LinkedHashSet<>()).add(w[0] + "," + w[1]);
+							save();
+						}
 						rest = w[2];
 					}
 					LAST.put(from, rest);
@@ -816,7 +823,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		boxW = bw;
 		boxH = bh;
 		int col = 0xFF000000 | hudColor;
-		graphics.fill(left, top, left + bw, top + bh, 0x90000000);
+		graphics.fill(left, top, left + bw, top + bh, hudBg << 24);
 		graphics.pose().pushMatrix();
 		graphics.pose().translate(left, top);
 		graphics.pose().scale(hudScale);
@@ -939,7 +946,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		return Math.round((r + m) * 255) << 16 | Math.round((g + m) * 255) << 8 | Math.round((b + m) * 255);
 	}
 
-	/** /route edit: drag the box anywhere, its corners to resize it, the colour wheel for its text. Reset: top middle, size 1, yellow. */
+	/** /route edit: drag the box anywhere, its corners to resize it, the colour wheel for its text, - / + for its background. Reset: top middle, size 1, yellow, default background. */
 	static class MoveScreen extends Screen {
 		private static final int R = 30;   // the wheel's radius
 		private int drag = 0;   // 1 moving, 2 resizing (a corner), 3 resizing around the middle (top or bottom handle), 4 wheel, 5 brightness
@@ -973,6 +980,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 				hudY = -1;
 				hudScale = 1;
 				hudColor = 0xFFFF55;
+				hudBg = 0x90;
 				readColor();
 				save();
 			}).pos(this.width / 2 - 102, y).size(100, 20).build());
@@ -981,6 +989,13 @@ public class BaseScoutRoute implements ClientModInitializer {
 			wy = Math.min(this.height / 2 + 30, this.height - R - 4);
 			sx = wx + R + 12;
 			sy = wy - R;
+			for (int d = -1; d <= 1; d += 2) {   // the background's opacity, by 10 %
+				int by = d * 26;
+				this.addRenderableWidget(Button.builder(Component.literal(d < 0 ? "-" : "+"), b -> {
+					hudBg = Math.max(0, Math.min(255, hudBg + by));
+					save();
+				}).pos(this.width / 2 + (d < 0 ? -70 : 50), wy + R + 6).size(20, 20).build());
+			}
 		}
 
 		@Override
@@ -1007,6 +1022,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			int ty = sy + Math.round((1 - val) * (2 * R - 1));
 			graphics.fill(sx - 2, ty - 1, sx + 10, ty + 1, 0xFFFFFFFF);
 			graphics.fill(sx + 14, sy, sx + 30, sy + 16, 0xFF000000 | hudColor);   // the colour itself
+			graphics.centeredText(this.font, "Background: " + Math.round(hudBg * 100 / 255f) + "%", this.width / 2, wy + R + 12, 0xFFFFFFFF);
 			editFrame = System.currentTimeMillis();
 			box(graphics, true);
 		}
@@ -1258,7 +1274,16 @@ public class BaseScoutRoute implements ClientModInitializer {
 		/** The route's stops (4 a page): Go makes one the next stop. */
 		private void stopsPage(int cx) {
 			this.addRenderableWidget(Button.builder(Component.literal("Paste a route"), b -> Minecraft.getInstance().gui.setScreen(new PasteScreen()))
-					.pos(cx, top + 196).size(110, 20).build());
+					.pos(cx, top + 196).size(90, 20).build());
+			Button wipeMarks = this.addRenderableWidget(Button.builder(Component.literal("\u0002marks".equals(sure) ? "Sure?" : "Clear marks"), b -> {   // this route's (clicked twice)
+				if ("\u0002marks".equals(sure)) {
+					SQUAD_DONE.remove(myHave());
+					save();
+					sure = null;
+				} else sure = "\u0002marks";
+				reopen();
+			}).pos(cx + 94, top + 196).size(78, 20).build());
+			wipeMarks.active = SQUAD_DONE.containsKey(myHave());
 			int pages = Math.max(1, (STOPS.size() + 3) / 4);
 			stopPage = Math.max(0, Math.min(stopPage, pages - 1));
 			for (int i = 0; i < 4 && stopPage * 4 + i < STOPS.size(); i++) {
@@ -1523,6 +1548,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 				boolean here = mc.player != null && inDim(mc);
 				graphics.text(this.font, STOPS.isEmpty() ? "No route now: paste one from the site."
 						: (routeName == null ? "" : routeName + " · ") + STOPS.size() + " stops · " + dimName() + (next < STOPS.size() ? " · next: " + (next + 1) : " · done"), cx, top + 18, 0xFFAAAAAA);
+				Map<String, Set<String>> reached = SQUAD_DONE.getOrDefault(myHave(), Map.of());
 				for (int i = 0; i < 4 && stopPage * 4 + i < STOPS.size(); i++) {
 					int k = stopPage * 4 + i, ry = top + 34 + i * 30;
 					Stop st = STOPS.get(k);
@@ -1538,7 +1564,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 					graphics.text(this.font, shownTitle, cx, ry, col);
 					if (squadMarks) {   // who in the squad reached it
 						List<String> who = new ArrayList<>();
-						SQUAD_DONE.forEach((n2, done) -> {
+						reached.forEach((n2, done) -> {
 							if (SQUAD.contains(n2) && done.contains(st.x() + "," + st.z())) who.add(n2);
 						});
 						if (!who.isEmpty()) {
@@ -1733,6 +1759,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		o.addProperty("hudY", hudY);
 		o.addProperty("scale", hudScale);
 		o.addProperty("color", hudColor);
+		o.addProperty("bg", hudBg);
 		o.addProperty("mark", mark);
 		o.addProperty("ding", ding);
 		o.addProperty("close", closeAlert);
@@ -1745,6 +1772,17 @@ public class BaseScoutRoute implements ClientModInitializer {
 		if (leader != null) o.addProperty("leader", leader);
 		o.addProperty("squadmarks", squadMarks);
 		o.add("squad", sq);
+		JsonObject marks = new JsonObject();
+		SQUAD_DONE.forEach((route, members) -> {
+			JsonObject m = new JsonObject();
+			members.forEach((who, done) -> {
+				JsonArray a = new JsonArray();
+				done.forEach(a::add);
+				m.add(who, a);
+			});
+			marks.add(route, m);
+		});
+		o.add("marks", marks);
 		JsonArray show = new JsonArray();
 		for (boolean b : SHOW) show.add(b);
 		o.add("show", show);
@@ -1823,6 +1861,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			}
 			if (o.has("scale")) hudScale = Math.max(0.5f, Math.min(3, o.get("scale").getAsFloat()));   // 1.7.0 and later
 			if (o.has("color")) hudColor = o.get("color").getAsInt() & 0xFFFFFF;
+			if (o.has("bg")) hudBg = Math.max(0, Math.min(255, o.get("bg").getAsInt()));   // 1.25.0 and later
 			if (o.has("ding")) ding = o.get("ding").getAsBoolean();   // 1.19.0 and later
 			if (o.has("close")) closeAlert = o.get("close").getAsBoolean();
 			if (o.has("nethertip")) netherTip = o.get("nethertip").getAsBoolean();
@@ -1831,6 +1870,10 @@ public class BaseScoutRoute implements ClientModInitializer {
 			if (o.has("squadroutes")) squadRoutes = o.get("squadroutes").getAsBoolean();
 			if (o.has("squadmarks")) squadMarks = o.get("squadmarks").getAsBoolean();
 			if (o.has("squad")) for (JsonElement e : o.getAsJsonArray("squad")) SQUAD.add(e.getAsString());
+			if (o.has("marks")) for (Map.Entry<String, JsonElement> route : o.getAsJsonObject("marks").entrySet())   // 1.25.0 and later
+				for (Map.Entry<String, JsonElement> who : route.getValue().getAsJsonObject().entrySet())
+					for (JsonElement e : who.getValue().getAsJsonArray())
+						SQUAD_DONE.computeIfAbsent(route.getKey(), k -> new LinkedHashMap<>()).computeIfAbsent(who.getKey(), k -> new LinkedHashSet<>()).add(e.getAsString());
 			if (o.has("mark")) mark = Math.floorMod(o.get("mark").getAsInt(), 3);   // 1.16.0 and later
 			else if (o.has("beam") && !o.get("beam").getAsBoolean()) mark = 2;   // 1.14.0, 1.15.x: the beam turned off
 			if (o.has("show")) for (int i = 0; i < Math.min(4, o.getAsJsonArray("show").size()); i++) SHOW[i] = o.getAsJsonArray("show").get(i).getAsBoolean();
