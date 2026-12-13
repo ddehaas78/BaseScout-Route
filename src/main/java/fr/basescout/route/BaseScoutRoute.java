@@ -396,9 +396,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		for (int i = 0; i < COMBOS.length; i++) {
 			Combo c = COMBOS[i];
 			if (c == null || c.key() != event.key() || c.ctrl() != event.hasControlDown() || c.shift() != event.hasShiftDown() || c.alt() != event.hasAltDown()) continue;
-			if (i == 2) shown = !shown;
-			else if (!STOPS.isEmpty()) next = Math.max(0, Math.min(STOPS.size(), next + (i == 0 ? 1 : -1)));
-			save();
+			KeysScreen.act(i);
 			return true;
 		}
 		return false;
@@ -794,9 +792,12 @@ public class BaseScoutRoute implements ClientModInitializer {
 	/** /route paste alone: a box to paste a code of any length in (the chat stops at 256 characters). */
 	/** /route gui, Mod Menu's config button or its key in Controls: a key for each action, with Ctrl / Shift / Alt if wanted. */
 	static class KeysScreen extends Screen {
+		private static int page = 0, savedPage = 0;   // the tab (0 keys and display, 1 saved routes), the page of saved routes
+		private static String status = "", name = "", sure = null;   // a word after an action, the name being typed, the route whose Delete was clicked once
 		private final Screen parent;
 		private final Button[] buttons = new Button[3];
 		private int waiting = -1;   // the action whose key is being picked
+		private int top;   // the window's top
 
 		KeysScreen(Screen parent) {
 			super(Component.literal("Base Scout Route"));
@@ -805,21 +806,44 @@ public class BaseScoutRoute implements ClientModInitializer {
 
 		@Override
 		protected void init() {
-			int x = this.width / 2, y = this.height / 2 - 40;
+			int x = this.width / 2;
+			top = Math.max(26, this.height / 2 - 105);
+			for (int t = 0; t < 2; t++) {   // the tabs
+				int p = t;
+				Button tab = this.addRenderableWidget(Button.builder(Component.literal(t == 0 ? "Keys and display" : "Saved routes (" + SAVED.size() + ")"), b -> {
+					page = p;
+					status = "";
+					sure = null;
+					reopen();
+				}).pos(x - 122 + t * 124, top + 14).size(120, 20).build());
+				tab.active = page != t;   // the open one
+			}
+			if (page == 0) keysPage(x);
+			else routesPage(x);
+			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).pos(x + 34, top + 190).size(66, 20).build());
+		}
+
+		/** The keys, a button doing each one's action, what is shown, and the box's editor. */
+		private void keysPage(int x) {
+			int y = top + 58;
 			for (int i = 0; i < 3; i++) {
 				int a = i;
 				buttons[i] = this.addRenderableWidget(Button.builder(label(i), b -> {
 					waiting = a;
 					refresh();
-				}).pos(x - 10, y + i * 24).size(150, 20).build());
+				}).pos(x - 40, y + i * 24).size(130, 20).build());
 				this.addRenderableWidget(Button.builder(Component.literal("Clear"), b -> {
 					COMBOS[a] = null;
 					waiting = -1;
 					save();
 					refresh();
-				}).pos(x + 144, y + i * 24).size(50, 20).build());
+				}).pos(x + 94, y + i * 24).size(50, 20).build());
+				this.addRenderableWidget(Button.builder(Component.literal(doText(i)), b -> {
+					act(a);
+					b.setMessage(Component.literal(doText(a)));
+				}).pos(x + 148, y + i * 24).size(54, 20).build());
 			}
-			int bx = x - 170;   // what is shown: the beam, then the parts of the box
+			int bx = x - 200;   // what is shown: the stop's mark, then the parts of the box
 			for (int i = 0; i < 5; i++) {
 				int t = i, w = new int[] { 64, 76, 64, 86, 46 }[i];
 				this.addRenderableWidget(Button.builder(Component.literal(toggleText(i)), b -> {
@@ -827,13 +851,82 @@ public class BaseScoutRoute implements ClientModInitializer {
 					else SHOW[t - 1] = !SHOW[t - 1];
 					b.setMessage(Component.literal(toggleText(t)));
 					save();
-				}).pos(bx, y + 84).size(w, 20).build());
+				}).pos(bx, y + 88).size(w, 20).build());
 				bx += w + 4;
 			}
 			Button box = this.addRenderableWidget(Button.builder(Component.literal("Edit the box"), b -> Minecraft.getInstance().gui.setScreen(new MoveScreen(this)))
-					.pos(x - 100, y + 114).size(130, 20).build());
+					.pos(x - 100, top + 190).size(130, 20).build());
 			box.active = Minecraft.getInstance().player != null;   // the box shows only in a world
-			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).pos(x + 34, y + 114).size(66, 20).build());
+		}
+
+		/** Saving the route under a name, and the saved ones (4 a page): Load, Delete (clicked twice). */
+		private void routesPage(int x) {
+			EditBox box = new EditBox(this.font, x - 200, top + 58, 250, 20, Component.literal("Name"));
+			box.setMaxLength(64);
+			box.setValue(name);
+			box.setResponder(v -> name = v);
+			this.addRenderableWidget(box);
+			Button keep = this.addRenderableWidget(Button.builder(Component.literal("Save this route"), b -> {
+				String n = name.trim();
+				if (n.isEmpty()) status = "Type a name first";
+				else {
+					SAVED.put(n, routeJson());
+					save();
+					status = "Saved as \"" + n + "\"";
+					name = "";
+				}
+				sure = null;
+				reopen();
+			}).pos(x + 54, top + 58).size(148, 20).build());
+			keep.active = !STOPS.isEmpty();
+			List<String> names = new ArrayList<>(SAVED.keySet());
+			int pages = Math.max(1, (names.size() + 3) / 4);
+			savedPage = Math.max(0, Math.min(savedPage, pages - 1));
+			for (int i = 0; i < 4 && savedPage * 4 + i < names.size(); i++) {
+				String n = names.get(savedPage * 4 + i);
+				int ry = top + 100 + i * 22;
+				this.addRenderableWidget(Button.builder(Component.literal("Load"), b -> {
+					readRoute(SAVED.get(n));
+					shown = true;
+					save();
+					status = "Loaded \"" + n + "\"";
+					sure = null;
+					reopen();
+				}).pos(x + 54, ry).size(70, 20).build());
+				this.addRenderableWidget(Button.builder(Component.literal(n.equals(sure) ? "Sure?" : "Delete"), b -> {
+					if (n.equals(sure)) {
+						SAVED.remove(n);
+						save();
+						status = "Deleted \"" + n + "\"";
+						sure = null;
+					} else sure = n;
+					reopen();
+				}).pos(x + 128, ry).size(74, 20).build());
+			}
+			if (pages > 1) for (int d = -1; d <= 1; d += 2) {
+				int by = d;
+				Button turn = this.addRenderableWidget(Button.builder(Component.literal(d < 0 ? "<" : ">"), b -> {
+					savedPage += by;
+					sure = null;
+					reopen();
+				}).pos(d < 0 ? x - 200 : x - 140, top + 190).size(20, 20).build());
+				turn.active = d < 0 ? savedPage > 0 : savedPage < pages - 1;
+			}
+		}
+
+		private void reopen() {
+			Minecraft.getInstance().gui.setScreen(new KeysScreen(parent));
+		}
+
+		/** What a key does: 0 the next stop, 1 the one before, 2 show or hide the route. */
+		static void act(int i) {
+			if (i == 2) shown = !shown;
+			else if (!STOPS.isEmpty()) next = Math.max(0, Math.min(STOPS.size(), next + (i == 0 ? 1 : -1)));
+			save();
+		}
+
+		private static String doText(int i) {
+			return i == 0 ? "Next" : i == 1 ? "Back" : shown ? "Hide" : "Show";
 		}
 
 		private static String toggleText(int i) {
@@ -852,11 +945,30 @@ public class BaseScoutRoute implements ClientModInitializer {
 		@Override
 		public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
 			super.extractRenderState(graphics, mouseX, mouseY, delta);
-			int y = this.height / 2 - 40;
-			graphics.centeredText(this.font, "Base Scout Route", this.width / 2, y - 34, 0xFFFFFFFF);
-			graphics.centeredText(this.font, "Click one, then press a key, or a combo such as Ctrl + Shift + L (Esc: cancel)", this.width / 2, y - 20, 0xFFAAAAAA);
-			for (int i = 0; i < 3; i++) graphics.text(this.font, ACTIONS[i], this.width / 2 - 170, y + i * 24 + 6, 0xFFFFFFFF);
-			graphics.text(this.font, "Shown (the stop's mark, then the box):", this.width / 2 - 170, y + 73, 0xFFAAAAAA);
+			int x = this.width / 2;
+			graphics.centeredText(this.font, "Base Scout Route", x, top, 0xFFFFFFFF);
+			if (page == 0) {
+				graphics.centeredText(this.font, "Click one, then press a key, or a combo such as Ctrl + Shift + L (Esc: cancel)", x, top + 44, 0xFFAAAAAA);
+				for (int i = 0; i < 3; i++) graphics.text(this.font, ACTIONS[i], x - 200, top + 64 + i * 24, 0xFFFFFFFF);
+				graphics.text(this.font, "Shown (the stop's mark, then the box):", x - 200, top + 134, 0xFFAAAAAA);
+			} else {
+				graphics.text(this.font, STOPS.isEmpty() ? "No route now: paste one from the site, then save it here."
+						: "This route: " + STOPS.size() + " stops · " + dimName() + " · at stop " + Math.min(next + 1, STOPS.size()), x - 200, top + 44, 0xFFAAAAAA);
+				graphics.text(this.font, "Saved routes", x - 200, top + 86, 0xFFFFFFFF);
+				if (!status.isEmpty()) graphics.text(this.font, status, x + 202 - this.font.width(status), top + 86, 0xFF55FF55);
+				List<String> names = new ArrayList<>(SAVED.keySet());
+				if (names.isEmpty()) graphics.text(this.font, "None yet: type a name above, then Save this route.", x - 200, top + 106, 0xFFAAAAAA);
+				for (int i = 0; i < 4 && savedPage * 4 + i < names.size(); i++) {
+					String n = names.get(savedPage * 4 + i), d = SAVED.get(n).get("dim").getAsString();
+					String shownName = n.length() > 22 ? n.substring(0, 21) + "…" : n;
+					int ry = top + 106 + i * 22;
+					graphics.text(this.font, shownName, x - 200, ry, 0xFFFFFF55);
+					graphics.text(this.font, SAVED.get(n).getAsJsonArray("stops").size() + " stops · " + (d.endsWith("the_nether") ? "Nether" : d.endsWith("the_end") ? "End" : "Overworld"),
+							x - 194 + this.font.width(shownName), ry, 0xFFAAAAAA);
+				}
+				int pages = Math.max(1, (names.size() + 3) / 4);
+				if (pages > 1) graphics.centeredText(this.font, (savedPage + 1) + "/" + pages, x - 160, top + 196, 0xFFAAAAAA);
+			}
 			if (Minecraft.getInstance().level != null) {   // the box, sharp, above the window's shade
 				editFrame = System.currentTimeMillis();
 				box(graphics, false);
@@ -889,6 +1001,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 
 		@Override
 		public void onClose() {
+			status = "";
+			sure = null;
 			Minecraft.getInstance().gui.setScreen(parent);
 		}
 	}

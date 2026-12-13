@@ -38,7 +38,7 @@ A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base S
 | `/route load` | Lists the saved routes: click one to load it. |
 | `/route load <name>` | Loads a saved route (Tab suggests the names). |
 | `/route delete <name>` | Deletes a saved route. |
-| `/route gui` | Opens the settings window: the route's keys, and **Edit the box** (see below). |
+| `/route gui` | Opens the settings window: the route's keys (with a button doing each one), what is shown, **Edit the box** (see below), and the **Saved routes** tab: save the route under a name, load or delete a saved one. |
 | `/route share` | Writes the route in the chat (`/route paste …`): the players who have the mod get a link under it to load it with a click. Only a route that fits in the chat (256 characters). |
 | `/route clear` | Deletes the route. |
 
@@ -69,6 +69,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
+| 1.18.0 | `/route gui` has two tabs. **Keys and display**: a Next / Back / Hide button beside each key. **Saved routes**: save the route under a name, and the saved ones with Load and Delete (click Delete twice) |
 | 1.17.1 | The beam and the square stop at your render distance (Options › Video), even where the game keeps chunks loaded further |
 | 1.17.0 | The beam and the square show only once the stop is within the render distance, where it really is. More stops carry their height from the site (v142): strongholds, nether fortresses, bastions, ocean monuments, End cities and End ships |
 | 1.16.0 | The beam is a beacon's, so it shows with shaders too. `/route gui`: the stop's mark is a beam, a square on the ground, or none; the window no longer blurs the game, and the box shows sharp above it. A deep stop's distance counts the height too |
