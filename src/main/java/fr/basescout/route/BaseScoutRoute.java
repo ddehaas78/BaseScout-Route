@@ -815,6 +815,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 	/** /route gui, Mod Menu's config button or its key in Controls: a key for each action, with Ctrl / Shift / Alt if wanted. */
 	static class KeysScreen extends Screen {
 		private static int page = 0, savedPage = 0, stopPage = 0;   // the page (0 route, 1 keys, 2 display, 3 sounds and tips, 4 saved routes), the pages of saved routes and of stops
+		private static String renaming = null, newName = "";   // the saved route being renamed (its name becomes a box), and the name typed
 		private static String status = "", name = "", sure = null;   // a word after an action, the name being typed, the route whose Delete was clicked once
 		private final Screen parent;
 		private final Button[] buttons = new Button[4];
@@ -837,6 +838,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 					page = p;
 					status = "";
 					sure = null;
+					renaming = null;
 					reopen();
 				}).pos(sx, top + 16 + t * 24).size(130, 20).build());
 				tab.active = page != t;   // the open one
@@ -1024,17 +1026,19 @@ public class BaseScoutRoute implements ClientModInitializer {
 					reopen();
 				}).pos(cx + 138, ry).size(44, 20).build());
 				send.active = Minecraft.getInstance().getConnection() != null;
-				this.addRenderableWidget(Button.builder(Component.literal("Rename"), b -> {   // to the name typed above
-					String to = name.trim();
-					if (to.isEmpty()) status = "Type the new name above";
-					else if (!to.equals(n)) {
-						Map<String, JsonObject> kept = new LinkedHashMap<>();
-						SAVED.forEach((k2, v) -> kept.put(k2.equals(n) ? to : k2, v));
-						SAVED.clear();
-						SAVED.putAll(kept);
-						save();
-						status = "Renamed to \"" + to + "\"";
-						name = "";
+				if (n.equals(renaming)) {   // its name, in a box to change (Enter or OK: done, Esc: cancel)
+					EditBox nb = new EditBox(this.font, cx, ry, 88, 20, Component.literal("New name"));
+					nb.setMaxLength(64);
+					nb.setValue(newName);
+					nb.setResponder(v -> newName = v);
+					this.addRenderableWidget(nb);
+					this.setFocused(nb);
+				}
+				this.addRenderableWidget(Button.builder(Component.literal(n.equals(renaming) ? "OK" : "Rename"), b -> {
+					if (n.equals(renaming)) rename();
+					else {
+						renaming = n;
+						newName = n;
 					}
 					sure = null;
 					reopen();
@@ -1058,6 +1062,23 @@ public class BaseScoutRoute implements ClientModInitializer {
 				}).pos(d < 0 ? cx + 176 : cx + 260, top + 196).size(20, 20).build());
 				turn.active = d < 0 ? savedPage > 0 : savedPage < pages - 1;
 			}
+		}
+
+		/** Gives the saved route being renamed its new name (same place in the list). */
+		private static void rename() {
+			String from = renaming, to = newName.trim();
+			renaming = null;
+			if (from == null || to.isEmpty() || to.equals(from)) return;
+			if (SAVED.containsKey(to)) {
+				status = "That name is taken";
+				return;
+			}
+			Map<String, JsonObject> kept = new LinkedHashMap<>();
+			SAVED.forEach((k2, v) -> kept.put(k2.equals(from) ? to : k2, v));
+			SAVED.clear();
+			SAVED.putAll(kept);
+			save();
+			status = "Renamed to \"" + to + "\"";
 		}
 
 		private void reopen() {
@@ -1150,6 +1171,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 					String n = names.get(savedPage * 5 + i), d = SAVED.get(n).get("dim").getAsString();
 					String shownName = n.length() > 12 ? n.substring(0, 11) + "…" : n;
 					int ry = top + 86 + i * 22;
+					if (n.equals(renaming)) continue;   // its box is there
 					graphics.text(this.font, shownName, cx, ry, 0xFFFFFF55);
 					graphics.text(this.font, SAVED.get(n).getAsJsonArray("stops").size() + " · " + (d.endsWith("the_nether") ? "Nether" : d.endsWith("the_end") ? "End" : "Overworld"),
 							cx, ry + 10, 0xFFAAAAAA);
@@ -1171,6 +1193,12 @@ public class BaseScoutRoute implements ClientModInitializer {
 
 		@Override
 		public boolean keyPressed(KeyEvent event) {
+			if (waiting < 0 && renaming != null && (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_ESCAPE)) {
+				if (event.key() == InputConstants.KEY_RETURN) rename();
+				else renaming = null;
+				reopen();
+				return true;
+			}
 			if (waiting < 0) return super.keyPressed(event);
 			int k = event.key();
 			if (k == InputConstants.KEY_ESCAPE) {
@@ -1192,6 +1220,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		public void onClose() {
 			status = "";
 			sure = null;
+			renaming = null;
 			Minecraft.getInstance().gui.setScreen(parent);
 		}
 	}
