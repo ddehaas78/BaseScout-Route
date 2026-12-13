@@ -69,6 +69,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
+| 1.19.0 | A bell when you reach a stop, a chime and a message when the next stop comes into your render distance, and, far in the Overworld, the Nether's shorter way in the box (`via the Nether 212`). Each can be turned off in `/route gui` (Ding, Close alert, Nether tip) |
 | 1.18.0 | `/route gui` has two tabs. **Keys and display**: a Next / Back / Hide button beside each key. **Saved routes**: save the route under a name, and the saved ones with Load and Delete (click Delete twice) |
 | 1.17.1 | The beam and the square stop at your render distance (Options › Video), even where the game keeps chunks loaded further |
 | 1.17.0 | The beam and the square show only once the stop is within the render distance, where it really is. More stops carry their height from the site (v142): strongholds, nether fortresses, bastions, ocean monuments, End cities and End ships |

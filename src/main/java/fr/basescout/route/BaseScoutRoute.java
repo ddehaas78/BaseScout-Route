@@ -42,6 +42,8 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -131,6 +133,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static int held = -1;   // the key being held: its repeats don't count again
 	private static KeyMapping keyGui;   // Options > Controls: opens /route gui (no key at first)
 	private static int mark = 0;   // at the next stop (/route gui): 0 a beam, 1 a square on the ground, 2 nothing
+	private static boolean ding = true, closeAlert = true, netherTip = true;   // (/route gui) a bell on reaching a stop, a chime when it comes into the render distance, the Nether's shorter way in the box
+	private static Stop closeSaid = null;   // the stop the chime was for
 	private static final boolean[] SHOW = { true, true, true, true };   // in the box (/route gui): the stop's number, its name, how far, its height
 
 	@Override
@@ -470,11 +474,18 @@ public class BaseScoutRoute implements ClientModInitializer {
 		if (d < ARRIVE && (s.y() == null || Math.abs(mc.player.getY() - s.y()) < ARRIVE)) {   // a deep stop: within 10 blocks in height too
 			next++;
 			save();
+			if (ding) mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL, 1.0F));
 			MutableComponent msg = Component.literal("✔ Reached ").withStyle(ChatFormatting.GREEN).append(Component.literal(s.name()).withStyle(ChatFormatting.WHITE));
 			mc.player.sendSystemMessage(next < STOPS.size()
 					? msg.append(Component.literal(". Next: ").withStyle(ChatFormatting.GRAY)).append(Component.literal(STOPS.get(next).name()).withStyle(ChatFormatting.YELLOW))
 					: msg.append(Component.literal(". Route done!").withStyle(ChatFormatting.GOLD)));
 			return;
+		}
+		if (closeAlert && s != closeSaid && d <= mc.options.getEffectiveRenderDistance() * 16) {   // it just came into the render distance
+			closeSaid = s;
+			mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME, 1.0F));
+			mc.player.sendSystemMessage(Component.literal("➜ Close: ").withStyle(ChatFormatting.AQUA).append(Component.literal(s.name()).withStyle(ChatFormatting.WHITE))
+					.append(Component.literal(mark == 0 ? ", look for the beam" : mark == 1 ? ", look for the square" : "").withStyle(ChatFormatting.GRAY)));
 		}
 	}
 
@@ -506,6 +517,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			rel = ((rel % 360) + 540) % 360 - 180;
 			double dy = f == 1 && s.y() != null ? s.y() - mc.player.getY() : 0;   // a deep stop: the height counts in the distance too
 			text = line(next + 1, STOPS.size(), s.name(), f == 1 ? s.y() : null, f == 1 ? null : (f < 1 ? "Nether " : "Overworld ") + tx + " " + tz, Math.round(Math.sqrt(dx * dx + dz * dz + dy * dy)));
+			if (netherTip && f == 1 && dim.endsWith("overworld") && Math.hypot(dx, dz) > 1000) text += " · via the Nether " + Math.round(Math.hypot(dx, dz) / 8);   // far: the Nether's way is 8 times shorter
 		}
 		boolean nav = !Double.isNaN(rel);
 		int icon = nav ? 18 : 0, gw = graphics.guiWidth(), gh = graphics.guiHeight();
@@ -820,7 +832,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			}
 			if (page == 0) keysPage(x);
 			else routesPage(x);
-			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).pos(x + 34, top + 190).size(66, 20).build());
+			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).pos(x + 34, top + 196).size(66, 20).build());
 		}
 
 		/** The keys, a button doing each one's action, what is shown, and the box's editor. */
@@ -854,8 +866,20 @@ public class BaseScoutRoute implements ClientModInitializer {
 				}).pos(bx, y + 88).size(w, 20).build());
 				bx += w + 4;
 			}
+			bx = x - 110;   // sounds and tips
+			for (int i = 5; i < 8; i++) {
+				int t = i, w = new int[] { 64, 96, 90 }[i - 5];
+				this.addRenderableWidget(Button.builder(Component.literal(toggleText(i)), b -> {
+					if (t == 5) ding = !ding;
+					else if (t == 6) closeAlert = !closeAlert;
+					else netherTip = !netherTip;
+					b.setMessage(Component.literal(toggleText(t)));
+					save();
+				}).pos(bx, y + 112).size(w, 20).build());
+				bx += w + 4;
+			}
 			Button box = this.addRenderableWidget(Button.builder(Component.literal("Edit the box"), b -> Minecraft.getInstance().gui.setScreen(new MoveScreen(this)))
-					.pos(x - 100, top + 190).size(130, 20).build());
+					.pos(x - 100, top + 196).size(130, 20).build());
 			box.active = Minecraft.getInstance().player != null;   // the box shows only in a world
 		}
 
@@ -909,7 +933,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 					savedPage += by;
 					sure = null;
 					reopen();
-				}).pos(d < 0 ? x - 200 : x - 140, top + 190).size(20, 20).build());
+				}).pos(d < 0 ? x - 200 : x - 140, top + 196).size(20, 20).build());
 				turn.active = d < 0 ? savedPage > 0 : savedPage < pages - 1;
 			}
 		}
@@ -931,6 +955,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 
 		private static String toggleText(int i) {
 			if (i == 0) return new String[] { "Beam", "Square", "No mark" }[mark];
+			if (i >= 5) return new String[] { "Ding", "Close alert", "Nether tip" }[i - 5] + ": " + ((i == 5 ? ding : i == 6 ? closeAlert : netherTip) ? "on" : "off");
 			return new String[] { "Number", "Name", "Distance", "Y" }[i - 1] + ": " + (SHOW[i - 1] ? "on" : "off");
 		}
 
@@ -951,6 +976,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 				graphics.centeredText(this.font, "Click one, then press a key, or a combo such as Ctrl + Shift + L (Esc: cancel)", x, top + 44, 0xFFAAAAAA);
 				for (int i = 0; i < 3; i++) graphics.text(this.font, ACTIONS[i], x - 200, top + 64 + i * 24, 0xFFFFFFFF);
 				graphics.text(this.font, "Shown (the stop's mark, then the box):", x - 200, top + 134, 0xFFAAAAAA);
+				graphics.text(this.font, "Sounds, tips:", x - 200, top + 176, 0xFFAAAAAA);
 			} else {
 				graphics.text(this.font, STOPS.isEmpty() ? "No route now: paste one from the site, then save it here."
 						: "This route: " + STOPS.size() + " stops · " + dimName() + " · at stop " + Math.min(next + 1, STOPS.size()), x - 200, top + 44, 0xFFAAAAAA);
@@ -967,7 +993,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 							x - 194 + this.font.width(shownName), ry, 0xFFAAAAAA);
 				}
 				int pages = Math.max(1, (names.size() + 3) / 4);
-				if (pages > 1) graphics.centeredText(this.font, (savedPage + 1) + "/" + pages, x - 160, top + 196, 0xFFAAAAAA);
+				if (pages > 1) graphics.centeredText(this.font, (savedPage + 1) + "/" + pages, x - 160, top + 202, 0xFFAAAAAA);
 			}
 			if (Minecraft.getInstance().level != null) {   // the box, sharp, above the window's shade
 				editFrame = System.currentTimeMillis();
@@ -1068,6 +1094,9 @@ public class BaseScoutRoute implements ClientModInitializer {
 		o.addProperty("scale", hudScale);
 		o.addProperty("color", hudColor);
 		o.addProperty("mark", mark);
+		o.addProperty("ding", ding);
+		o.addProperty("close", closeAlert);
+		o.addProperty("nethertip", netherTip);
 		JsonArray show = new JsonArray();
 		for (boolean b : SHOW) show.add(b);
 		o.add("show", show);
@@ -1144,6 +1173,9 @@ public class BaseScoutRoute implements ClientModInitializer {
 			}
 			if (o.has("scale")) hudScale = Math.max(0.5f, Math.min(3, o.get("scale").getAsFloat()));   // 1.7.0 and later
 			if (o.has("color")) hudColor = o.get("color").getAsInt() & 0xFFFFFF;
+			if (o.has("ding")) ding = o.get("ding").getAsBoolean();   // 1.19.0 and later
+			if (o.has("close")) closeAlert = o.get("close").getAsBoolean();
+			if (o.has("nethertip")) netherTip = o.get("nethertip").getAsBoolean();
 			if (o.has("mark")) mark = Math.floorMod(o.get("mark").getAsInt(), 3);   // 1.16.0 and later
 			else if (o.has("beam") && !o.get("beam").getAsBoolean()) mark = 2;   // 1.14.0, 1.15.x: the beam turned off
 			if (o.has("show")) for (int i = 0; i < Math.min(4, o.getAsJsonArray("show").size()); i++) SHOW[i] = o.getAsJsonArray("show").get(i).getAsBoolean();
