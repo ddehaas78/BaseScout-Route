@@ -19,7 +19,7 @@ A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base S
 
    ![The next stop at the top of the screen](docs/hud.png)
 
-4. Within 10 blocks of a stop (across; for a stop with its height, within 10 blocks in height too), the route moves on to the next one, with a message in the chat. At the last one: "Route done!". In another dimension than the route's, the top of the screen says where to go; in the Nether with an Overworld route (or the other way round), it points to the same spot there (÷ 8 or × 8) with its coordinates.
+4. Within 10 blocks of a stop (across; for a stop with its height, within 10 blocks in height too; change this distance from 5 to 50 with `/route gui` › Display), the route moves on to the next one, with a message in the chat. At the last one: "Route done!". In another dimension than the route's, the top of the screen says where to go; in the Nether with an Overworld route (or the other way round), it points to the same spot there (÷ 8 or × 8) with its coordinates.
 
 ## Commands
 
@@ -72,6 +72,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
+| 1.28.0 | **Arrival distance**: drag the bar on the Display page of `/route gui` to choose how close counts as reaching a stop (5 to 50 blocks, 10 as before). Team: **Auto-share route** can be set before you invite anyone |
 | 1.27.0 | `/route gui` updates while it is open. **Squad chat**: the whole page, the last 100 messages, scroll with the mouse wheel; 3 messages in 3 seconds means a 5-second wait. **Route** page: click a stop for its details. A chat line tells you when a newer version is on Modrinth (**Update check** in Sounds and tips turns it off) |
 | 1.26.0 | Team: a **Squad chat** page in `/route gui` (not in the game chat). The leader can turn on **Auto-share route** so newcomers get it. Each member has their own colour. Log back in within 30 minutes and you are taken back into your squad. **Block** on an invite ignores that player's invites, routes and messages (**Unblock** on the Team page). `/route edit`: the background's opacity is now a bar you drag. Everyone in the squad should update |
 | 1.25.0 | `/route edit`: **-** / **+** set how see-through the box's background is (0 to 100 %; the text and arrow stay as they are). Team: the squad's ✔ marks are kept for each route, so they come back after a restart; **Clear marks** on the Route page (click twice) removes this route's |

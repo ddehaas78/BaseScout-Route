@@ -37,6 +37,7 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
@@ -89,7 +90,7 @@ import net.fabricmc.loader.api.FabricLoader;
 public class BaseScoutRoute implements ClientModInitializer {
 	private static final Logger LOG = LoggerFactory.getLogger("basescout_route");
 	private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("basescout-route.json");
-	private static final double ARRIVE = 10;   // blocks from a stop that count as reaching it
+	private static int arrive = 10;   // (/route gui) blocks from a stop that count as reaching it, 5 to 50
 
 	record Stop(int x, int z, String name, Integer y) {   // y: the height to reach, null when it doesn't matter
 		Stop(int x, int z, String name) {
@@ -914,7 +915,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		return dim.endsWith("the_nether") ? "Nether" : dim.endsWith("the_end") ? "End" : "Overworld";
 	}
 
-	/** Reaching the stop (10 blocks) moves on to the next one. */
+	/** Reaching the stop moves on to the next one. */
 	private static void tick(Minecraft mc) {
 		if (pending != null) {
 			mc.gui.setScreen(pending);
@@ -974,7 +975,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		if (!shown || mc.player == null || mc.level == null || next >= STOPS.size() || !inDim(mc)) return;
 		Stop s = STOPS.get(next);
 		double px = mc.player.getX(), pz = mc.player.getZ(), dx = s.x() + 0.5 - px, dz = s.z() + 0.5 - pz, d = Math.hypot(dx, dz);
-		if (d < ARRIVE && (s.y() == null || Math.abs(mc.player.getY() - s.y()) < ARRIVE)) {   // a deep stop: within 10 blocks in height too
+		if (d < arrive && (s.y() == null || Math.abs(mc.player.getY() - s.y()) < arrive)) {   // a deep stop: that close in height too
 			next++;
 			if (next >= STOPS.size()) doneAt = System.currentTimeMillis();
 			save();
@@ -1612,7 +1613,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 						status = "Unblocked " + n;
 						reopen();
 					}).pos(cx + 216, ry).size(64, 20).build());
-				} else if (r[0].equals("squad") && me().equals(leader)) {
+				} else if (r[0].equals("squad") && (SQUAD.isEmpty() || me().equals(leader))) {
 					this.addRenderableWidget(Button.builder(Component.literal("Auto-share route: " + (autoShare ? "ON" : "OFF")), b -> {
 						autoShare = !autoShare;
 						save();
@@ -1669,7 +1670,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			List<String[]> rows = new ArrayList<>();
 			for (String n : INVITES) rows.add(new String[] { "invite", n });
 			for (String n : ROUTES_IN.keySet()) rows.add(new String[] { "route", n });
-			if (!SQUAD.isEmpty() || (!INVITED.isEmpty() && me().equals(leader))) {   // the leader can set Auto-share before the first one joins
+			if (!SQUAD.isEmpty() || !FRIENDS.isEmpty()) {   // Auto-share can be set before inviting anyone
 				rows.add(new String[] { "squad", "Squad (" + SQUAD.size() + ")" + (me().equals(leader) ? " · you lead it" : "") });
 				for (String n : SQUAD) rows.add(new String[] { "member", n });
 			}
@@ -1814,6 +1815,24 @@ public class BaseScoutRoute implements ClientModInitializer {
 			Button box = this.addRenderableWidget(Button.builder(Component.literal("Edit the box"), b -> Minecraft.getInstance().gui.setScreen(new MoveScreen(this)))
 					.pos(cx, top + 160).size(150, 20).build());
 			box.active = Minecraft.getInstance().player != null;   // the box shows only in a world
+			this.addRenderableWidget(new AbstractSliderButton(cx, top + 188, 150, 20, Component.empty(), (arrive - 5) / 45.0) {   // how close counts as there
+				{
+					updateMessage();
+				}
+
+				@Override
+				protected void updateMessage() {
+					setMessage(Component.literal("Arrival: " + arrive + " blocks"));
+				}
+
+				@Override
+				protected void applyValue() {
+					int v = 5 + (int) Math.round(value * 45);
+					if (v == arrive) return;
+					arrive = v;
+					save();
+				}
+			});
 		}
 
 		/** The bell, the close alert, the Nether tip. */
@@ -2054,7 +2073,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 					}
 					else if (r[0].equals("head") || r[0].equals("squad")) {
 						graphics.text(this.font, r[1], cx, ry, 0xFFFFD85A);
-						int end = r[0].equals("squad") && me().equals(leader) ? cx + 148 : cx + 280;   // the Auto-share button's room
+						int end = r[0].equals("squad") && (SQUAD.isEmpty() || me().equals(leader)) ? cx + 148 : cx + 280;   // the Auto-share button's room
 						if (cx + this.font.width(r[1]) + 6 < end) graphics.fill(cx + this.font.width(r[1]) + 6, ry + 4, end, ry + 5, 0xFF555555);
 					} else if (r[0].equals("member")) {   // a squad member: has our route?, the last stop reached
 						String who = r[1] + (r[1].equals(leader) ? " (leader)" : "");
@@ -2211,6 +2230,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		o.addProperty("scale", hudScale);
 		o.addProperty("color", hudColor);
 		o.addProperty("bg", hudBg);
+		o.addProperty("arrive", arrive);
 		o.addProperty("mark", mark);
 		o.addProperty("ding", ding);
 		o.addProperty("close", closeAlert);
@@ -2323,6 +2343,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			}
 			if (o.has("scale")) hudScale = Math.max(0.5f, Math.min(3, o.get("scale").getAsFloat()));   // 1.7.0 and later
 			if (o.has("color")) hudColor = o.get("color").getAsInt() & 0xFFFFFF;
+			if (o.has("arrive")) arrive = Math.max(5, Math.min(50, o.get("arrive").getAsInt()));   // 1.28.0 and later
 			if (o.has("bg")) hudBg = Math.max(0, Math.min(255, o.get("bg").getAsInt()));   // 1.25.0 and later
 			if (o.has("ding")) ding = o.get("ding").getAsBoolean();   // 1.19.0 and later
 			if (o.has("close")) closeAlert = o.get("close").getAsBoolean();
