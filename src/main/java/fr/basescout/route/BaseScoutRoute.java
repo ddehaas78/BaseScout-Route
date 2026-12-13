@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -33,7 +34,9 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.blockentity.BeaconRenderer;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.ClickEvent;
@@ -41,6 +44,7 @@ import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 
 import net.fabricmc.api.ClientModInitializer;
@@ -50,6 +54,7 @@ import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
@@ -63,7 +68,7 @@ import net.fabricmc.loader.api.FabricLoader;
  * /route paste alone opens a window to paste it in (no length limit there). The next stop shows at
  * the top of the screen with the game's arrow turned towards it and its distance, and reaching it (10 blocks)
  * moves on to the one after. /route edit moves that box anywhere on the screen (dragged with the mouse), resizes it
- * (its corners) and picks its text's colour (a colour wheel). A beam of that colour stands at the next stop. A deep
+ * (its corners) and picks its text's colour (a colour wheel). A beam of that colour (a beacon's, so shaders draw it), or a square on the ground, marks the next stop. A deep
  * stop (ancient city, trial chambers) has its height too: B2…:x,z,key,y, or [x, z, name, y]; it counts as reached
  * within 10 blocks in height as well. /route gui (or Mod Menu's config button, or its key in Controls): a key or combo (Ctrl + Shift + L) for next
  * stop, stop before, show or hide, caught by mixin/KeyboardHandlerMixin.
@@ -109,6 +114,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static long editFrame = 0;   // last frame /route edit drew the box: the HUD leaves it to the window then
 	private static String code = null;   // the code the route was loaded from (for /route share)
 	private static final Map<String, JsonObject> SAVED = new LinkedHashMap<>();   // /route save: routes by name
+	private static final Map<String, JsonObject> WORLDS = new LinkedHashMap<>();   // the route of each server or world, switched to on joining it
+	private static String world = null;   // the server or world played now (its key in WORLDS)
 	private static final Pattern SHARED = Pattern.compile("/route paste (B2[one]:[0-9a-z,;_\\-]+|BSR1:[A-Za-z0-9+/=]+)");
 	private static final List<String> INCOMING = new ArrayList<>();   // route codes seen in the chat: a link to click goes under them
 	private static String lastShared = null;
@@ -123,7 +130,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static final Combo[] COMBOS = new Combo[3];   // the keys of the actions above, null: none (the start)
 	private static int held = -1;   // the key being held: its repeats don't count again
 	private static KeyMapping keyGui;   // Options > Controls: opens /route gui (no key at first)
-	private static boolean beamOn = true;   // the beam at the next stop (/route gui)
+	private static int mark = 0;   // at the next stop (/route gui): 0 a beam, 1 a square on the ground, 2 nothing
 	private static final boolean[] SHOW = { true, true, true, true };   // in the box (/route gui): the stop's number, its name, how far, its height
 
 	@Override
@@ -163,6 +170,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		});
 		LevelRenderEvents.BEFORE_TRANSLUCENT_TERRAIN.register(BaseScoutRoute::beam);
 		ClientTickEvents.END_CLIENT_TICK.register(BaseScoutRoute::tick);
+		ClientPlayConnectionEvents.JOIN.register((listener, sender, client) -> joined(client));
 		HudElementRegistry.attachElementAfter(VanillaHudElements.BOSS_BAR, Identifier.fromNamespaceAndPath("basescout_route", "next_stop"), BaseScoutRoute::hud);
 	}
 
@@ -396,6 +404,28 @@ public class BaseScoutRoute implements ClientModInitializer {
 		return false;
 	}
 
+	/** The server (its address) or the world (its name) being played, or null. */
+	private static String worldKey(Minecraft mc) {
+		if (mc.getCurrentServer() != null) return "server:" + mc.getCurrentServer().ip.toLowerCase(Locale.ROOT);
+		if (mc.getSingleplayerServer() != null) return "world:" + mc.getSingleplayerServer().getWorldData().getLevelName();
+		return null;
+	}
+
+	/** Joining a server or world: its own route comes back (none if it never had one; the very first one keeps the route there was). */
+	private static void joined(Minecraft mc) {
+		String k = worldKey(mc);
+		if (k == null || k.equals(world)) return;
+		JsonObject o = WORLDS.get(k);
+		if (o != null) readRoute(o);
+		else if (!WORLDS.isEmpty()) {
+			STOPS.clear();
+			next = 0;
+			code = null;
+		}
+		world = k;
+		save();
+	}
+
 	/** A chat message with a route in it: a link to load it goes under it (on the next tick, once the message is shown). */
 	private static void seen(Component message) {
 		Matcher m = SHARED.matcher(message.getString());
@@ -476,7 +506,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 			double dx = tx + 0.5 - mc.player.getX(), dz = tz + 0.5 - mc.player.getZ();
 			rel = Math.toDegrees(Math.atan2(-dx, dz)) - mc.player.getYRot();   // Minecraft's yaw: 0 = south, 90 = west
 			rel = ((rel % 360) + 540) % 360 - 180;
-			text = line(next + 1, STOPS.size(), s.name(), f == 1 ? s.y() : null, f == 1 ? null : (f < 1 ? "Nether " : "Overworld ") + tx + " " + tz, Math.round(Math.hypot(dx, dz)));
+			double dy = f == 1 && s.y() != null ? s.y() - mc.player.getY() : 0;   // a deep stop: the height counts in the distance too
+			text = line(next + 1, STOPS.size(), s.name(), f == 1 ? s.y() : null, f == 1 ? null : (f < 1 ? "Nether " : "Overworld ") + tx + " " + tz, Math.round(Math.sqrt(dx * dx + dz * dz + dy * dy)));
 		}
 		boolean nav = !Double.isNaN(rel);
 		int icon = nav ? 18 : 0, gw = graphics.guiWidth(), gh = graphics.guiHeight();
@@ -529,43 +560,73 @@ public class BaseScoutRoute implements ClientModInitializer {
 		return (SHOW[0] ? n + "/" + total + (parts.isEmpty() ? "" : "  ") : "") + String.join(" · ", parts);
 	}
 
-	/** A beam at the next stop, in the box's colour: where it is, or (too far to be drawn) 96 blocks away in its direction, wider. */
+	/** The next stop's mark, in the box's colour: a beacon's beam where it is (too far to be drawn: 96 blocks away in its
+	 *  direction, wider), or a square on the ground above it (when that ground is loaded). */
 	private static void beam(LevelRenderContext context) {
 		Minecraft mc = Minecraft.getInstance();
-		if (!shown || !beamOn || mc.player == null || mc.level == null || next >= STOPS.size()) return;
+		if (!shown || mark == 2 || mc.player == null || mc.level == null || next >= STOPS.size()) return;
 		double f = inDim(mc) ? 1 : otherScale(mc);
 		if (f == 0) return;
 		Stop s = STOPS.get(next);
 		Vec3 cam = context.levelState().cameraRenderState.pos;
-		double dx = Math.floor(s.x() * f) + 0.5 - cam.x, dz = Math.floor(s.z() * f) + 0.5 - cam.z, d = Math.hypot(dx, dz);
+		int bx = (int) Math.floor(s.x() * f), bz = (int) Math.floor(s.z() * f);
+		double dx = bx + 0.5 - cam.x, dz = bz + 0.5 - cam.z, d = Math.hypot(dx, dz);
+		if (mark == 1) {
+			if (!mc.level.hasChunk(bx >> 4, bz >> 4)) return;
+			float h = (float) Math.max(0.5, d / 120), e = h / 8, x0 = (float) dx - h, x1 = (float) dx + h, z0 = (float) dz - h, z1 = (float) dz + h;
+			float y = (float) (mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz) + 0.02 - cam.y);
+			int fill = 0x50000000 | hudColor, edge = 0xC0000000 | hudColor;
+			context.submitNodeCollector().submitCustomGeometry(context.poseStack(), squareType(), (pose, v) -> {
+				flat(pose, v, x0, z0, x1, z1, y, fill);
+				flat(pose, v, x0, z0, x1, z0 + e, y, edge);   // its edges, brighter
+				flat(pose, v, x0, z1 - e, x1, z1, y, edge);
+				flat(pose, v, x0, z0 + e, x0 + e, z1 - e, y, edge);
+				flat(pose, v, x1 - e, z0 + e, x1, z1 - e, y, edge);
+			});
+			return;
+		}
 		if (d < 2) return;   // standing in it
 		if (d > 96) {
 			dx *= 96 / d;
 			dz *= 96 / d;
 		}
-		float h = (float) Math.max(0.4, Math.min(d, 96) / 120), x0 = (float) dx - h, x1 = (float) dx + h, z0 = (float) dz - h, z1 = (float) dz + h;
-		float y0 = (float) (-64 - cam.y), y1 = (float) (320 - cam.y);
-		int col = 0x60000000 | hudColor;
-		context.submitNodeCollector().submitCustomGeometry(context.poseStack(), RenderTypes.debugFilledBox(), (pose, v) -> column(pose, v, x0, y0, z0, x1, y1, z1, col));
+		float r = (float) Math.max(0.4, Math.min(d, 96) / 120);
+		PoseStack ps = context.poseStack();
+		ps.pushPose();
+		ps.translate(dx - 0.5, -64 - cam.y, dz - 0.5);   // the beam centres itself on the block
+		BeaconRenderer.submitBeaconBeam(ps, context.submitNodeCollector(), beamTexture(), 1.0F, (System.currentTimeMillis() % 2000) / 50F, 0, 384, 0xFF000000 | hudColor, r * 0.8F, r);
+		ps.popPose();
 	}
 
-	private static void column(PoseStack.Pose pose, VertexConsumer v, float x0, float y0, float z0, float x1, float y1, float z1, int col) {
-		v.addVertex(pose, x0, y0, z0).setColor(col);   // the four sides (the ends are out of sight)
-		v.addVertex(pose, x1, y0, z0).setColor(col);
-		v.addVertex(pose, x1, y1, z0).setColor(col);
-		v.addVertex(pose, x0, y1, z0).setColor(col);
-		v.addVertex(pose, x1, y0, z1).setColor(col);
-		v.addVertex(pose, x0, y0, z1).setColor(col);
-		v.addVertex(pose, x0, y1, z1).setColor(col);
-		v.addVertex(pose, x1, y1, z1).setColor(col);
-		v.addVertex(pose, x0, y0, z1).setColor(col);
-		v.addVertex(pose, x0, y0, z0).setColor(col);
-		v.addVertex(pose, x0, y1, z0).setColor(col);
-		v.addVertex(pose, x0, y1, z1).setColor(col);
-		v.addVertex(pose, x1, y0, z0).setColor(col);
-		v.addVertex(pose, x1, y0, z1).setColor(col);
-		v.addVertex(pose, x1, y1, z1).setColor(col);
-		v.addVertex(pose, x1, y1, z0).setColor(col);
+	/** A flat square facing up (x0 < x1, z0 < z1), at height y. */
+	private static void flat(PoseStack.Pose pose, VertexConsumer v, float x0, float z0, float x1, float z1, float y, int col) {
+		v.addVertex(pose, x0, y, z0).setColor(col);
+		v.addVertex(pose, x0, y, z1).setColor(col);
+		v.addVertex(pose, x1, y, z1).setColor(col);
+		v.addVertex(pose, x1, y, z0).setColor(col);
+	}
+
+	private static Identifier beamTex;
+	private static RenderType square;
+
+	/** The beacon's beam texture (the game's own). */
+	private static Identifier beamTexture() {
+		if (beamTex == null) try {
+			beamTex = (Identifier) BeaconRenderer.class.getField("BEAM_LOCATION").get(null);
+		} catch (ReflectiveOperationException | ClassCastException ex) {
+			beamTex = Identifier.withDefaultNamespace("textures/entity/beacon_beam.png");
+		}
+		return beamTex;
+	}
+
+	/** The square's look: the lightning's (shaders draw it), else the debug box's. */
+	private static RenderType squareType() {
+		if (square == null) try {
+			square = (RenderType) RenderTypes.class.getMethod("lightning").invoke(null);
+		} catch (ReflectiveOperationException | ClassCastException ex) {
+			square = RenderTypes.debugFilledBox();
+		}
+		return square;
 	}
 
 	private static final Identifier ARROW = Identifier.withDefaultNamespace("textures/item/arrow.png");
@@ -766,7 +827,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			for (int i = 0; i < 5; i++) {
 				int t = i, w = new int[] { 64, 76, 64, 86, 46 }[i];
 				this.addRenderableWidget(Button.builder(Component.literal(toggleText(i)), b -> {
-					if (t == 0) beamOn = !beamOn;
+					if (t == 0) mark = (mark + 1) % 3;
 					else SHOW[t - 1] = !SHOW[t - 1];
 					b.setMessage(Component.literal(toggleText(t)));
 					save();
@@ -780,8 +841,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 		}
 
 		private static String toggleText(int i) {
-			boolean on = i == 0 ? beamOn : SHOW[i - 1];
-			return new String[] { "Beam", "Number", "Name", "Distance", "Y" }[i] + ": " + (on ? "on" : "off");
+			if (i == 0) return new String[] { "Beam", "Square", "No mark" }[mark];
+			return new String[] { "Number", "Name", "Distance", "Y" }[i - 1] + ": " + (SHOW[i - 1] ? "on" : "off");
 		}
 
 		private Component label(int i) {
@@ -799,7 +860,17 @@ public class BaseScoutRoute implements ClientModInitializer {
 			graphics.centeredText(this.font, "Base Scout Route", this.width / 2, y - 34, 0xFFFFFFFF);
 			graphics.centeredText(this.font, "Click one, then press a key, or a combo such as Ctrl + Shift + L (Esc: cancel)", this.width / 2, y - 20, 0xFFAAAAAA);
 			for (int i = 0; i < 3; i++) graphics.text(this.font, ACTIONS[i], this.width / 2 - 170, y + i * 24 + 6, 0xFFFFFFFF);
-			graphics.text(this.font, "Shown (the beam, then the box):", this.width / 2 - 170, y + 73, 0xFFAAAAAA);
+			graphics.text(this.font, "Shown (the stop's mark, then the box):", this.width / 2 - 170, y + 73, 0xFFAAAAAA);
+			if (Minecraft.getInstance().level != null) {   // the box, sharp, above the window's shade
+				editFrame = System.currentTimeMillis();
+				box(graphics, false);
+			}
+		}
+
+		@Override
+		public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+			if (Minecraft.getInstance().level == null) super.extractBackground(graphics, mouseX, mouseY, delta);   // from the title screen: the usual one
+			else graphics.fill(0, 0, this.width, this.height, 0x70000000);   // in a world: a shade, no blur
 		}
 
 		@Override
@@ -877,6 +948,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 
 	// ---- kept between sessions: config/basescout-route.json ----
 	private static void save() {
+		if (world != null) WORLDS.put(world, routeJson());   // the route of the server or world played
 		JsonObject o = new JsonObject();
 		o.addProperty("dim", dim);
 		o.addProperty("next", next);
@@ -885,7 +957,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		o.addProperty("hudY", hudY);
 		o.addProperty("scale", hudScale);
 		o.addProperty("color", hudColor);
-		o.addProperty("beam", beamOn);
+		o.addProperty("mark", mark);
 		JsonArray show = new JsonArray();
 		for (boolean b : SHOW) show.add(b);
 		o.add("show", show);
@@ -894,6 +966,9 @@ public class BaseScoutRoute implements ClientModInitializer {
 		JsonObject saved = new JsonObject();
 		SAVED.forEach(saved::add);
 		o.add("saved", saved);
+		JsonObject worlds = new JsonObject();
+		WORLDS.forEach(worlds::add);
+		o.add("worlds", worlds);
 		JsonArray keys = new JsonArray();
 		for (Combo c : COMBOS) {
 			JsonObject k = new JsonObject();
@@ -959,8 +1034,10 @@ public class BaseScoutRoute implements ClientModInitializer {
 			}
 			if (o.has("scale")) hudScale = Math.max(0.5f, Math.min(3, o.get("scale").getAsFloat()));   // 1.7.0 and later
 			if (o.has("color")) hudColor = o.get("color").getAsInt() & 0xFFFFFF;
-			if (o.has("beam")) beamOn = o.get("beam").getAsBoolean();   // 1.14.0 and later
+			if (o.has("mark")) mark = Math.floorMod(o.get("mark").getAsInt(), 3);   // 1.16.0 and later
+			else if (o.has("beam") && !o.get("beam").getAsBoolean()) mark = 2;   // 1.14.0, 1.15.x: the beam turned off
 			if (o.has("show")) for (int i = 0; i < Math.min(4, o.getAsJsonArray("show").size()); i++) SHOW[i] = o.getAsJsonArray("show").get(i).getAsBoolean();
+			if (o.has("worlds")) for (Map.Entry<String, JsonElement> e : o.getAsJsonObject("worlds").entrySet()) WORLDS.put(e.getKey(), e.getValue().getAsJsonObject());   // 1.15.0 and later
 			if (o.has("saved")) for (Map.Entry<String, JsonElement> e : o.getAsJsonObject("saved").entrySet()) SAVED.put(e.getKey(), e.getValue().getAsJsonObject());   // 1.9.0 and later
 			if (o.has("keys")) {   // 1.10.0 and later
 				JsonArray keys = o.getAsJsonArray("keys");
