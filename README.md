@@ -69,6 +69,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
+| 1.20.0 | `/route gui` redone: a sidebar with 4 pages (Keys, Display, Sounds and tips, Saved routes), Clear route and Done under it, ON / OFF in green and red |
 | 1.19.1 | `/route gui`: a **Clear route** button beside the tabs (click it twice) |
 | 1.19.0 | A bell when you reach a stop, a chime and a message when the next stop comes into your render distance, and, far in the Overworld, the Nether's shorter way in the box (`via the Nether 212`). Each can be turned off in `/route gui` (Ding, Close alert, Nether tip) |
 | 1.18.0 | `/route gui` has two tabs. **Keys and display**: a Next / Back / Hide button beside each key. **Saved routes**: save the route under a name, and the saved ones with Load and Delete (click Delete twice) |
