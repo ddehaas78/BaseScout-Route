@@ -70,6 +70,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
+| 1.23.0 | Team: **Send route to squad** (they get [Load it] in the chat), and on the Route page, ✔ and the names of the squad members who reached each stop. Both can be turned off in Sounds and tips (Squad routes, Squad marks). **F9** opens `/route gui` by default (change it in the window or in Options › Controls) |
 | 1.22.0 | `/route gui` › **Team**: add your friends who have the mod, invite them to your squad (they get [Accept] [Decline] in the chat, or on their Team page), leave the squad. When someone in the squad reaches a stop, the others get a message and a sound. It goes by private message (`/msg`), which the mod keeps out of the chat; nothing is needed on the server |
 | 1.21.3 | MIT licence, in the mod and on GitHub, the same as on Modrinth |
 | 1.21.2 | Saved routes: **Rename** turns the name into a box; type the new one, then **OK** or Enter (Esc cancels) |

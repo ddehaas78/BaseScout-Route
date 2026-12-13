@@ -134,7 +134,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static final String[] ACTIONS = { "Next stop", "Stop before", "Show / hide the route" };
 	private static final Combo[] COMBOS = new Combo[3];   // the keys of the actions above, null: none (the start)
 	private static int held = -1;   // the key being held: its repeats don't count again
-	private static KeyMapping keyGui;   // Options > Controls: opens /route gui (no key at first)
+	private static KeyMapping keyGui;   // Options > Controls: opens /route gui (F9 at first)
 	private static int mark = 0;   // at the next stop (/route gui): 0 a beam, 1 a square on the ground, 2 nothing
 	private static boolean ding = true, closeAlert = true, netherTip = true;   // (/route gui) a bell on reaching a stop, a chime when it comes into the render distance, the Nether's shorter way in the box
 	private static Stop closeSaid = null;   // the stop the chime was for
@@ -142,7 +142,9 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static final Set<String> SQUAD = new LinkedHashSet<>(), INVITED = new LinkedHashSet<>(), INVITES = new LinkedHashSet<>();   // the squad, invites sent and not answered, invites received
 	private static final ArrayDeque<String> OUTBOX = new ArrayDeque<>();   // /msg commands to send, one every half second (servers dislike bursts)
 	private static int outWait = 0;
-	private static final Pattern TEAM = Pattern.compile("BSR! (invite|join|decline|squad|leave|reached) ([A-Za-z0-9_]{1,16})(?: (.*))?");
+	private static final Pattern TEAM = Pattern.compile("BSR! (invite|join|decline|squad|leave|reached|route) ([A-Za-z0-9_]{1,16})(?: (.*))?");
+	private static final Map<String, Set<String>> SQUAD_DONE = new LinkedHashMap<>();   // the stops ("x,z") each squad member reached (this session)
+	private static boolean squadRoutes = true, squadMarks = true;   // (/route gui) routes sent by the squad shown in the chat; the squad's marks on the Route page
 	private static long doneAt = 0;   // when the route was finished: "Route done" shows 5 seconds, then the box hides
 	private static final boolean[] SHOW = { true, true, true, true };   // in the box (/route gui): the stop's number, its name, how far, its height
 
@@ -184,7 +186,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 							return 1;
 						}))
 						.then(ClientCommands.literal("clear").executes(c -> clear(c.getSource())))));
-		keyGui = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.basescout_route.open_gui", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(),
+		keyGui = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.basescout_route.open_gui", InputConstants.Type.KEYBOARD, 298 /* F9 */,
 				KeyMapping.Category.register(Identifier.fromNamespaceAndPath("basescout_route", "route"))));
 		ClientReceiveMessageEvents.ALLOW_CHAT.register((message, signed, sender, type, time) -> !team(message));   // a friend's mod's /msg: read, and kept out of the chat
 		ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> overlay || !team(message));
@@ -440,7 +442,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 		Minecraft mc = Minecraft.getInstance();
 		Matcher m = TEAM.matcher(t.substring(at));
 		if (!m.find() || mc.player == null) return true;
-		String what = m.group(1), from = m.group(2), rest = m.group(3) == null ? "" : m.group(3).trim();
+		String what = m.group(1), from = m.group(2);
+		String rest = m.group(3) == null ? "" : m.group(3).trim();
 		if (from.equalsIgnoreCase(me())) return true;   // what we sent, shown back by the server
 		switch (what) {
 			case "invite" -> {
@@ -475,8 +478,21 @@ public class BaseScoutRoute implements ClientModInitializer {
 					tell(mc, from + " left your squad");
 				}
 			}
-			default -> {   // reached
+			case "route" -> {   // a squad member's route: [Load] in the chat
+				String code = rest;
+				if (SQUAD.contains(from) && squadRoutes && SHARED.matcher("/route paste " + code).matches()) {
+					mc.player.sendSystemMessage(Component.literal("✉ " + from + " sent you their route  ").withStyle(ChatFormatting.AQUA)
+							.append(Component.literal("[Load it]").withStyle(ChatFormatting.GREEN).withStyle(st -> st.withClickEvent(new ClickEvent.RunCommand("/route paste " + code)))));
+					ping(mc);
+				}
+			}
+			default -> {   // reached: "x z name (n/total)"
 				if (SQUAD.contains(from)) {
+					String[] w = rest.split(" ", 3);
+					if (w.length == 3 && w[0].matches("-?\\d+") && w[1].matches("-?\\d+")) {
+						SQUAD_DONE.computeIfAbsent(from, k2 -> new LinkedHashSet<>()).add(w[0] + "," + w[1]);
+						rest = w[2];
+					}
 					tell(mc, "★ " + from + " reached " + rest);
 					ping(mc);
 				}
@@ -496,6 +512,16 @@ public class BaseScoutRoute implements ClientModInitializer {
 
 	/** Sends a kept route (the route now, or a saved one) to the chat with its code; false when too long for the chat. */
 	private static boolean shareRoute(JsonObject r) {
+		String c = routeCode(r);
+		String msg = "Base Scout route: /route paste " + c;
+		if (msg.length() > 256 || Minecraft.getInstance().getConnection() == null) return false;
+		lastShared = c;
+		Minecraft.getInstance().getConnection().sendChat(msg);
+		return true;
+	}
+
+	/** A kept route's code (one made again from its stops for a route kept from before 1.9.0). */
+	private static String routeCode(JsonObject r) {
 		String c = r.has("code") ? r.get("code").getAsString() : null;
 		if (c == null) {   // a route kept from before 1.9.0: its code, made again from the stops
 			String d = r.get("dim").getAsString();
@@ -504,10 +530,14 @@ public class BaseScoutRoute implements ClientModInitializer {
 			o.add("stops", r.getAsJsonArray("stops"));
 			c = "BSR1:" + Base64.getEncoder().encodeToString(o.toString().getBytes(StandardCharsets.UTF_8));
 		}
-		String msg = "Base Scout route: /route paste " + c;
-		if (msg.length() > 256 || Minecraft.getInstance().getConnection() == null) return false;
-		lastShared = c;
-		Minecraft.getInstance().getConnection().sendChat(msg);
+		return c;
+	}
+
+	/** Sends the route now to everyone in the squad; false when too long for /msg. */
+	static boolean routeToSquad() {
+		String c = routeCode(routeJson());
+		for (String m : SQUAD) if (("msg " + m + " BSR! route " + me() + " " + c).length() > 256) return false;
+		for (String m : SQUAD) send(m, "route " + me() + " " + c);
 		return true;
 	}
 
@@ -607,7 +637,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			next++;
 			if (next >= STOPS.size()) doneAt = System.currentTimeMillis();
 			save();
-			for (String m : SQUAD) send(m, "reached " + me() + " " + s.name() + " (" + next + "/" + STOPS.size() + ")");
+			for (String m : SQUAD) send(m, "reached " + me() + " " + s.x() + " " + s.z() + " " + s.name() + " (" + next + "/" + STOPS.size() + ")");
 			if (ding) mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL, 1.0F));
 			MutableComponent msg = Component.literal("✔ Reached ").withStyle(ChatFormatting.GREEN).append(Component.literal(s.name()).withStyle(ChatFormatting.WHITE));
 			mc.player.sendSystemMessage(next < STOPS.size()
@@ -1053,12 +1083,17 @@ public class BaseScoutRoute implements ClientModInitializer {
 				reopen();
 			}).pos(cx, top + 196).size(100, 20).build());
 			out.active = in && !SQUAD.isEmpty();
+			Button give = this.addRenderableWidget(Button.builder(Component.literal("Send route to squad"), b -> {
+				status = routeToSquad() ? "Route sent to the squad" : "This route is too long for /msg";
+				reopen();
+			}).pos(cx + 104, top + 196).size(120, 20).build());
+			give.active = in && !SQUAD.isEmpty() && !STOPS.isEmpty();
 			if (pages > 1) for (int d = -1; d <= 1; d += 2) {
 				int by = d;
 				Button turn = this.addRenderableWidget(Button.builder(Component.literal(d < 0 ? "<" : ">"), b -> {
 					teamPage += by;
 					reopen();
-				}).pos(d < 0 ? cx + 176 : cx + 260, top + 196).size(20, 20).build());
+				}).pos(d < 0 ? cx + 228 : cx + 260, top + 196).size(20, 20).build());
 				turn.active = d < 0 ? teamPage > 0 : teamPage < pages - 1;
 			}
 		}
@@ -1180,12 +1215,14 @@ public class BaseScoutRoute implements ClientModInitializer {
 
 		/** The bell, the close alert, the Nether tip. */
 		private void soundsPage(int cx) {
-			for (int i = 5; i < 8; i++) {
+			for (int i = 5; i < 10; i++) {
 				int t = i;
 				this.addRenderableWidget(Button.builder(toggleText(i), b -> {
 					if (t == 5) ding = !ding;
 					else if (t == 6) closeAlert = !closeAlert;
-					else netherTip = !netherTip;
+					else if (t == 7) netherTip = !netherTip;
+					else if (t == 8) squadRoutes = !squadRoutes;
+					else squadMarks = !squadMarks;
 					b.setMessage(toggleText(t));
 					save();
 				}).pos(cx, top + 28 + (i - 5) * 24).size(150, 20).build());
@@ -1304,8 +1341,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 
 		private static Component toggleText(int i) {
 			if (i == 0) return Component.literal("Mark: " + new String[] { "Beam", "Square", "None" }[mark]);
-			boolean on = i >= 5 ? (i == 5 ? ding : i == 6 ? closeAlert : netherTip) : SHOW[i - 1];
-			String what = new String[] { "", "Number", "Name", "Distance", "Height (Y)", "Ding", "Close alert", "Nether tip" }[i];
+			boolean on = i >= 5 ? (i == 5 ? ding : i == 6 ? closeAlert : i == 7 ? netherTip : i == 8 ? squadRoutes : squadMarks) : SHOW[i - 1];
+			String what = new String[] { "", "Number", "Name", "Distance", "Height (Y)", "Ding", "Close alert", "Nether tip", "Squad routes", "Squad marks" }[i];
 			return Component.literal(what + ": ").append(Component.literal(on ? "ON" : "OFF").withStyle(on ? ChatFormatting.GREEN : ChatFormatting.RED));
 		}
 
@@ -1345,7 +1382,20 @@ public class BaseScoutRoute implements ClientModInitializer {
 					}
 					int col = k < next ? 0xFF777777 : k == next ? 0xFFFFFF55 : 0xFFFFFFFF;
 					String title = (k + 1) + ". " + st.name() + (k < next ? "  (done)" : "");
-					graphics.text(this.font, title.length() > 40 ? title.substring(0, 39) + "…" : title, cx, ry, col);
+					String shownTitle = title.length() > 40 ? title.substring(0, 39) + "…" : title;
+					graphics.text(this.font, shownTitle, cx, ry, col);
+					if (squadMarks) {   // who in the squad reached it
+						List<String> who = new ArrayList<>();
+						SQUAD_DONE.forEach((n2, done) -> {
+							if (SQUAD.contains(n2) && done.contains(st.x() + "," + st.z())) who.add(n2);
+						});
+						if (!who.isEmpty()) {
+							int room = 246 - this.font.width(shownTitle) - 6;
+							String marks = "✔ " + String.join(" ", who);
+							if (this.font.width(marks) > room) marks = "✔ " + who.size();
+							graphics.text(this.font, marks, cx + this.font.width(shownTitle) + 6, ry, 0xFF55FF55);
+						}
+					}
 					graphics.text(this.font, info, cx, ry + 11, k < next ? 0xFF666666 : 0xFFAAAAAA);
 				}
 				if (next < STOPS.size()) {
@@ -1363,9 +1413,11 @@ public class BaseScoutRoute implements ClientModInitializer {
 			} else if (page == 2) {
 				graphics.text(this.font, "The stop's mark, then the box:", cx, top + 16, 0xFFAAAAAA);
 			} else if (page == 3) {
-				graphics.text(this.font, "Ding: a bell on reaching a stop.", cx, top + 104, 0xFFAAAAAA);
-				graphics.text(this.font, "Close alert: when the stop comes in sight.", cx, top + 116, 0xFFAAAAAA);
-				graphics.text(this.font, "Nether tip: far away, the Nether's way.", cx, top + 128, 0xFFAAAAAA);
+				graphics.text(this.font, "Ding: a bell on reaching a stop.", cx, top + 152, 0xFFAAAAAA);
+				graphics.text(this.font, "Close alert: when the stop comes in sight.", cx, top + 164, 0xFFAAAAAA);
+				graphics.text(this.font, "Nether tip: far away, the Nether's way.", cx, top + 176, 0xFFAAAAAA);
+				graphics.text(this.font, "Squad routes: the routes your squad sends you.", cx, top + 188, 0xFFAAAAAA);
+				graphics.text(this.font, "Squad marks: who reached each stop (Route).", cx, top + 200, 0xFFAAAAAA);
 			} else if (page == 5) {
 				graphics.text(this.font, status.isEmpty() ? "Your squad sees when you reach a stop (by /msg)." : status, cx, top + 18, status.isEmpty() ? 0xFFAAAAAA : 0xFF55FF55);
 				List<String[]> rows = teamRows();
@@ -1383,7 +1435,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 				String sq = "Squad: " + (SQUAD.isEmpty() ? "nobody yet" : String.join(", ", SQUAD));
 				graphics.text(this.font, sq.length() > 46 ? sq.substring(0, 45) + "…" : sq, cx, top + 182, 0xFFAAAAAA);
 				int pages = Math.max(1, (rows.size() + 4) / 5);
-				if (pages > 1) graphics.centeredText(this.font, (teamPage + 1) + "/" + pages, cx + 228, top + 202, 0xFFAAAAAA);
+				if (pages > 1) graphics.centeredText(this.font, (teamPage + 1) + "/" + pages, cx + 254, top + 186, 0xFFAAAAAA);
 			} else {
 				graphics.text(this.font, STOPS.isEmpty() ? "No route now: paste one from the site."
 						: "This route: " + STOPS.size() + " stops · " + dimName() + " · stop " + Math.min(next + 1, STOPS.size()), cx, top + 18, 0xFFAAAAAA);
@@ -1517,6 +1569,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 		FRIENDS.forEach(fr::add);
 		SQUAD.forEach(sq::add);
 		o.add("friends", fr);
+		o.addProperty("squadroutes", squadRoutes);
+		o.addProperty("squadmarks", squadMarks);
 		o.add("squad", sq);
 		JsonArray show = new JsonArray();
 		for (boolean b : SHOW) show.add(b);
@@ -1598,6 +1652,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 			if (o.has("close")) closeAlert = o.get("close").getAsBoolean();
 			if (o.has("nethertip")) netherTip = o.get("nethertip").getAsBoolean();
 			if (o.has("friends")) for (JsonElement e : o.getAsJsonArray("friends")) FRIENDS.add(e.getAsString());   // 1.22.0 and later
+			if (o.has("squadroutes")) squadRoutes = o.get("squadroutes").getAsBoolean();
+			if (o.has("squadmarks")) squadMarks = o.get("squadmarks").getAsBoolean();
 			if (o.has("squad")) for (JsonElement e : o.getAsJsonArray("squad")) SQUAD.add(e.getAsString());
 			if (o.has("mark")) mark = Math.floorMod(o.get("mark").getAsInt(), 3);   // 1.16.0 and later
 			else if (o.has("beam") && !o.get("beam").getAsBoolean()) mark = 2;   // 1.14.0, 1.15.x: the beam turned off
