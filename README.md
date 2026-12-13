@@ -69,6 +69,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
+| 1.21.1 | `/route gui` › Keys: **Open this window**, the same key as in Options › Controls (change one, the other follows). Saved routes: the stop count no longer runs under Load |
 | 1.21.0 | `/route gui`: a **Route** page (every stop with its coordinates, height, distance and direction, done ones greyed, **Go** to make one the next stop, a tip about the next structure, **Paste a route**); saved routes can be shared in the chat and renamed (to the name typed above); the box hides 5 seconds after the route is done |
 | 1.20.0 | `/route gui` redone: a sidebar with 4 pages (Keys, Display, Sounds and tips, Saved routes), Clear route and Done under it, ON / OFF in green and red |
 | 1.19.1 | `/route gui`: a **Clear route** button beside the tabs (click it twice) |

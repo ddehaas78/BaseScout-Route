@@ -817,7 +817,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		private static int page = 0, savedPage = 0, stopPage = 0;   // the page (0 route, 1 keys, 2 display, 3 sounds and tips, 4 saved routes), the pages of saved routes and of stops
 		private static String status = "", name = "", sure = null;   // a word after an action, the name being typed, the route whose Delete was clicked once
 		private final Screen parent;
-		private final Button[] buttons = new Button[3];
+		private final Button[] buttons = new Button[4];
 		private int waiting = -1;   // the action whose key is being picked
 		private int top;   // the window's top
 
@@ -936,6 +936,22 @@ public class BaseScoutRoute implements ClientModInitializer {
 					b.setMessage(Component.literal(doText(a)));
 				}).pos(cx + 240, y).size(40, 20).build());
 			}
+			buttons[3] = this.addRenderableWidget(Button.builder(label(3), b -> {   // the key of Options > Controls that opens this window: the same one
+				waiting = 3;
+				refresh();
+			}).pos(cx + 106, top + 112).size(90, 20).build());
+			this.addRenderableWidget(Button.builder(Component.literal("Clear"), b -> {
+				guiKey(InputConstants.UNKNOWN);
+				waiting = -1;
+				refresh();
+			}).pos(cx + 198, top + 112).size(40, 20).build());
+		}
+
+		/** Sets the Controls key that opens this window (one key, no combo). */
+		private static void guiKey(InputConstants.Key key) {
+			keyGui.setKey(key);
+			KeyMapping.resetMapping();
+			Minecraft.getInstance().options.save();
 		}
 
 		/** The stop's mark, what the box shows, and the box's editor. */
@@ -1067,11 +1083,15 @@ public class BaseScoutRoute implements ClientModInitializer {
 		}
 
 		private Component label(int i) {
+			if (i == 3) {
+				InputConstants.Key k = KeyMappingHelper.getBoundKeyOf(keyGui);
+				return Component.literal(waiting == 3 ? "> press a key <" : k.equals(InputConstants.UNKNOWN) ? "Not set" : k.getDisplayName().getString());
+			}
 			return Component.literal(waiting == i ? "> press the keys <" : COMBOS[i] == null ? "Not set" : COMBOS[i].text());
 		}
 
 		private void refresh() {
-			for (int i = 0; i < 3; i++) buttons[i].setMessage(label(i));
+			for (int i = 0; i < 4; i++) if (buttons[i] != null) buttons[i].setMessage(label(i));
 		}
 
 		@Override
@@ -1109,8 +1129,10 @@ public class BaseScoutRoute implements ClientModInitializer {
 				if (pages > 1) graphics.centeredText(this.font, (stopPage + 1) + "/" + pages, cx + 228, top + 202, 0xFFAAAAAA);
 			} else if (page == 1) {
 				graphics.text(this.font, "Click one, then press a key or a combo", cx, top + 18, 0xFFAAAAAA);
-				for (int i = 0; i < 3; i++) graphics.text(this.font, new String[] { "Next stop", "Stop before", "Show / hide" }[i], cx, top + 46 + i * 24, 0xFFFFFFFF);
-				graphics.text(this.font, "(Esc: cancel)", cx, top + 120, 0xFFAAAAAA);
+				for (int i = 0; i < 4; i++) graphics.text(this.font, new String[] { "Next stop", "Stop before", "Show / hide", "Open this window" }[i], cx, top + 46 + i * 24, 0xFFFFFFFF);
+				graphics.text(this.font, "Open this window: one key, the same as in", cx, top + 142, 0xFFAAAAAA);
+				graphics.text(this.font, "Options > Controls (change one, both change).", cx, top + 154, 0xFFAAAAAA);
+				graphics.text(this.font, "(Esc: cancel)", cx, top + 172, 0xFFAAAAAA);
 			} else if (page == 2) {
 				graphics.text(this.font, "The stop's mark, then the box:", cx, top + 16, 0xFFAAAAAA);
 			} else if (page == 3) {
@@ -1129,7 +1151,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 					String shownName = n.length() > 12 ? n.substring(0, 11) + "…" : n;
 					int ry = top + 86 + i * 22;
 					graphics.text(this.font, shownName, cx, ry, 0xFFFFFF55);
-					graphics.text(this.font, SAVED.get(n).getAsJsonArray("stops").size() + " stops · " + (d.endsWith("the_nether") ? "Nether" : d.endsWith("the_end") ? "End" : "Overworld"),
+					graphics.text(this.font, SAVED.get(n).getAsJsonArray("stops").size() + " · " + (d.endsWith("the_nether") ? "Nether" : d.endsWith("the_end") ? "End" : "Overworld"),
 							cx, ry + 10, 0xFFAAAAAA);
 				}
 				int pages = Math.max(1, (names.size() + 4) / 5);
@@ -1158,7 +1180,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 			}
 			if (k == InputConstants.KEY_LCONTROL || k == InputConstants.KEY_RCONTROL || k == InputConstants.KEY_LSHIFT || k == InputConstants.KEY_RSHIFT
 					|| k == InputConstants.KEY_LALT || k == InputConstants.KEY_RALT) return true;   // a key held with the others: wait for the main one
-			COMBOS[waiting] = new Combo(k, event.hasControlDown(), event.hasShiftDown(), event.hasAltDown(), InputConstants.getKey(event).getDisplayName().getString());
+			if (waiting == 3) guiKey(InputConstants.getKey(event));
+			else COMBOS[waiting] = new Combo(k, event.hasControlDown(), event.hasShiftDown(), event.hasAltDown(), InputConstants.getKey(event).getDisplayName().getString());
 			waiting = -1;
 			save();
 			refresh();
