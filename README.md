@@ -39,7 +39,7 @@ A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base S
 | `/route load <name>` | Loads a saved route (Tab suggests the names). |
 | `/route delete <name>` | Deletes a saved route. |
 | `/route team accept <name>` · `/route team decline <name>` | Answers a squad invite (the chat's [Accept] / [Decline] run them). |
-| `/route gui` | Opens the settings window: the route's keys (with a button doing each one), what is shown, **Edit the box** (see below), and the **Saved routes** tab: save the route under a name, load or delete a saved one. On its **Route** page, ✔ and names show who in your squad reached each stop (kept for each route); **Clear marks** (click twice) removes them. The **Team** page has your friends and squad, and **Squad chat** sends short messages to the squad. |
+| `/route gui` | Opens the settings window: the route's keys (with a button doing each one), what is shown, **Edit the box** (see below), and the **Saved routes** tab: save the route under a name, load or delete a saved one. On its **Route** page, ✔ and names show who in your squad reached each stop (kept for each route); **Clear marks** (click twice) removes them; click a stop's row for its details. The **Team** page has your friends and squad, and **Squad chat** sends short messages to the squad. |
 | `/route share` | Writes the route in the chat (`/route paste …`): the players who have the mod get a link under it to load it with a click. Only a route that fits in the chat (256 characters). |
 | `/route clear` | Deletes the route. |
 
@@ -52,6 +52,8 @@ Each server (by its address) and each single-player world (by its name) keeps it
 ## Install
 
 Fabric Loader 0.19.3 or newer (the same as Fabric API for 26.3) and Fabric API for 26.3, then the mod's `.jar` in `.minecraft/mods/`. The mod only shows things on your screen and sends nothing to the server, except the chat message of `/route share`; check that the server you play on allows waypoint mods.
+
+**Update check**: the first time you join a world in a game session, the mod asks Modrinth (api.modrinth.com) whether a newer version of it is out. It sends only that version request (the mod's and Minecraft's versions, the loader), no personal data; as with any web request, Modrinth sees your IP address. To turn it off: `/route gui` › **Sounds and tips** › **Update check: OFF**, then no request is made.
 
 ## The codes
 
@@ -70,6 +72,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
+| 1.27.0 | `/route gui` updates while it is open. **Squad chat**: the whole page, the last 100 messages, scroll with the mouse wheel; 3 messages in 3 seconds means a 5-second wait. **Route** page: click a stop for its details. A chat line tells you when a newer version is on Modrinth (**Update check** in Sounds and tips turns it off) |
 | 1.26.0 | Team: a **Squad chat** page in `/route gui` (not in the game chat). The leader can turn on **Auto-share route** so newcomers get it. Each member has their own colour. Log back in within 30 minutes and you are taken back into your squad. **Block** on an invite ignores that player's invites, routes and messages (**Unblock** on the Team page). `/route edit`: the background's opacity is now a bar you drag. Everyone in the squad should update |
 | 1.25.0 | `/route edit`: **-** / **+** set how see-through the box's background is (0 to 100 %; the text and arrow stay as they are). Team: the squad's ✔ marks are kept for each route, so they come back after a restart; **Clear marks** on the Route page (click twice) removes this route's |
 | 1.24.1 | Team: someone who logs off leaves the squad (the others are told; a leader logging off hands it to the next A to Z), and nothing is sent to players who aren't online, so no more "No player was found" |
