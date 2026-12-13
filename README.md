@@ -69,6 +69,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
+| 1.21.3 | MIT licence, in the mod and on GitHub, the same as on Modrinth |
 | 1.21.2 | Saved routes: **Rename** turns the name into a box; type the new one, then **OK** or Enter (Esc cancels) |
 | 1.21.1 | `/route gui` › Keys: **Open this window**, the same key as in Options › Controls (change one, the other follows). Saved routes: the stop count no longer runs under Load |
 | 1.21.0 | `/route gui`: a **Route** page (every stop with its coordinates, height, distance and direction, done ones greyed, **Go** to make one the next stop, a tip about the next structure, **Paste a route**); saved routes can be shared in the chat and renamed (to the name typed above); the box hides 5 seconds after the route is done |
@@ -98,3 +99,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 | 1.1.0 | `/route paste` followed by the code: the site's Mod button copies the whole command, to paste in the chat. Short code `B2…` (names in English) |
 | 1.0.1 | Runs with Fabric Loader 0.19.3 or newer, like Fabric API 26.3 (1.0.0 asked for 0.20.1) |
 | 1.0.0 | `/route paste`, the next stop on screen, a line of particles, `next` / `back` / `list` / `hide` / `show` / `clear` |
+
+## Licence
+
+MIT: see [LICENSE](LICENSE).
