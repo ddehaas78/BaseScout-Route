@@ -135,6 +135,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static int mark = 0;   // at the next stop (/route gui): 0 a beam, 1 a square on the ground, 2 nothing
 	private static boolean ding = true, closeAlert = true, netherTip = true;   // (/route gui) a bell on reaching a stop, a chime when it comes into the render distance, the Nether's shorter way in the box
 	private static Stop closeSaid = null;   // the stop the chime was for
+	private static long doneAt = 0;   // when the route was finished: "Route done" shows 5 seconds, then the box hides
 	private static final boolean[] SHOW = { true, true, true, true };   // in the box (/route gui): the stop's number, its name, how far, its height
 
 	@Override
@@ -370,21 +371,28 @@ public class BaseScoutRoute implements ClientModInitializer {
 	/** The route in the chat, as the command that loads it: players with the mod get a link to click under it. */
 	private static int share(FabricClientCommandSource src) {
 		if (STOPS.isEmpty()) return none(src);
-		String c = code;
-		if (c == null) {   // a route kept from before 1.9.0: its code, made again from the stops
-			JsonObject o = new JsonObject();
-			o.addProperty("dim", dim.endsWith("the_nether") ? -1 : dim.endsWith("the_end") ? 1 : 0);
-			o.add("stops", stopsJson());
-			c = "BSR1:" + Base64.getEncoder().encodeToString(o.toString().getBytes(StandardCharsets.UTF_8));
-		}
-		String msg = "Base Scout route: /route paste " + c;
-		if (msg.length() > 256) {
+		if (!shareRoute(routeJson())) {
 			src.sendError(Component.literal("This route is too long for the chat (256 characters). Share the site's link instead, or a shorter route."));
 			return 0;
 		}
+		return 1;
+	}
+
+	/** Sends a kept route (the route now, or a saved one) to the chat with its code; false when too long for the chat. */
+	private static boolean shareRoute(JsonObject r) {
+		String c = r.has("code") ? r.get("code").getAsString() : null;
+		if (c == null) {   // a route kept from before 1.9.0: its code, made again from the stops
+			String d = r.get("dim").getAsString();
+			JsonObject o = new JsonObject();
+			o.addProperty("dim", d.endsWith("the_nether") ? -1 : d.endsWith("the_end") ? 1 : 0);
+			o.add("stops", r.getAsJsonArray("stops"));
+			c = "BSR1:" + Base64.getEncoder().encodeToString(o.toString().getBytes(StandardCharsets.UTF_8));
+		}
+		String msg = "Base Scout route: /route paste " + c;
+		if (msg.length() > 256 || Minecraft.getInstance().getConnection() == null) return false;
 		lastShared = c;
 		Minecraft.getInstance().getConnection().sendChat(msg);
-		return 1;
+		return true;
 	}
 
 	/** Every key pressed or let go in game (mixin/KeyboardHandlerMixin): true when it was one of the route's keys (the game then ignores it). */
@@ -473,6 +481,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		double px = mc.player.getX(), pz = mc.player.getZ(), dx = s.x() + 0.5 - px, dz = s.z() + 0.5 - pz, d = Math.hypot(dx, dz);
 		if (d < ARRIVE && (s.y() == null || Math.abs(mc.player.getY() - s.y()) < ARRIVE)) {   // a deep stop: within 10 blocks in height too
 			next++;
+			if (next >= STOPS.size()) doneAt = System.currentTimeMillis();
 			save();
 			if (ding) mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL, 1.0F));
 			MutableComponent msg = Component.literal("✔ Reached ").withStyle(ChatFormatting.GREEN).append(Component.literal(s.name()).withStyle(ChatFormatting.WHITE));
@@ -505,6 +514,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			text = line(1, 3, "Village", -51, null, 250);
 			rel = 0;
 		} else if (next >= STOPS.size()) {
+			if (System.currentTimeMillis() - doneAt > 5000) return;   // done a while ago: no box
 			text = "Route done (" + STOPS.size() + " stops)";
 		} else if (!inDim(mc) && otherScale(mc) == 0) {
 			text = "Route: go to the " + dimName();
@@ -804,7 +814,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 	/** /route paste alone: a box to paste a code of any length in (the chat stops at 256 characters). */
 	/** /route gui, Mod Menu's config button or its key in Controls: a key for each action, with Ctrl / Shift / Alt if wanted. */
 	static class KeysScreen extends Screen {
-		private static int page = 0, savedPage = 0;   // the page (0 keys, 1 display, 2 sounds and tips, 3 saved routes), the page of saved routes
+		private static int page = 0, savedPage = 0, stopPage = 0;   // the page (0 route, 1 keys, 2 display, 3 sounds and tips, 4 saved routes), the pages of saved routes and of stops
 		private static String status = "", name = "", sure = null;   // a word after an action, the name being typed, the route whose Delete was clicked once
 		private final Screen parent;
 		private final Button[] buttons = new Button[3];
@@ -820,8 +830,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 		protected void init() {
 			int x = this.width / 2, sx = x - 214;
 			top = Math.max(4, this.height / 2 - 108);
-			String[] tabs = { "Keys", "Display", "Sounds and tips", "Saved routes (" + SAVED.size() + ")" };
-			for (int t = 0; t < 4; t++) {   // the sidebar
+			String[] tabs = { "Route", "Keys", "Display", "Sounds and tips", "Saved routes (" + SAVED.size() + ")" };
+			for (int t = 0; t < 5; t++) {   // the sidebar
 				int p = t;
 				Button tab = this.addRenderableWidget(Button.builder(Component.literal(tabs[t]), b -> {
 					page = p;
@@ -844,12 +854,67 @@ public class BaseScoutRoute implements ClientModInitializer {
 			}).pos(sx, top + 172).size(130, 20).build());
 			wipe.active = !STOPS.isEmpty();
 			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).pos(sx, top + 196).size(130, 20).build());
-			page = Math.max(0, Math.min(3, page));
+			page = Math.max(0, Math.min(4, page));
 			int cx = x - 66;   // the page, right of the sidebar
-			if (page == 0) keysPage(cx);
-			else if (page == 1) displayPage(cx);
-			else if (page == 2) soundsPage(cx);
+			if (page == 0) stopsPage(cx);
+			else if (page == 1) keysPage(cx);
+			else if (page == 2) displayPage(cx);
+			else if (page == 3) soundsPage(cx);
 			else routesPage(cx);
+		}
+
+		/** The route's stops (4 a page): Go makes one the next stop. */
+		private void stopsPage(int cx) {
+			this.addRenderableWidget(Button.builder(Component.literal("Paste a route"), b -> Minecraft.getInstance().gui.setScreen(new PasteScreen()))
+					.pos(cx, top + 196).size(110, 20).build());
+			int pages = Math.max(1, (STOPS.size() + 3) / 4);
+			stopPage = Math.max(0, Math.min(stopPage, pages - 1));
+			for (int i = 0; i < 4 && stopPage * 4 + i < STOPS.size(); i++) {
+				int k = stopPage * 4 + i;
+				Button go = this.addRenderableWidget(Button.builder(Component.literal("Go"), b -> {
+					next = k;
+					shown = true;
+					save();
+					reopen();
+				}).pos(cx + 250, top + 34 + i * 30).size(30, 20).build());
+				go.active = k != next;
+			}
+			if (pages > 1) for (int d = -1; d <= 1; d += 2) {
+				int by = d;
+				Button turn = this.addRenderableWidget(Button.builder(Component.literal(d < 0 ? "<" : ">"), b -> {
+					stopPage += by;
+					reopen();
+				}).pos(d < 0 ? cx + 176 : cx + 260, top + 196).size(20, 20).build());
+				turn.active = d < 0 ? stopPage > 0 : stopPage < pages - 1;
+			}
+		}
+
+		/** A few words about a structure, from its name (English or French). */
+		private static String about(String name) {
+			String n = name.toLowerCase(Locale.ROOT);
+			String[][] tips = {
+				{ "stronghold", "Bring eyes of ender: the End portal room is inside." }, { "fort", "Bring eyes of ender: the End portal room is inside." },
+				{ "monument", "Guardians, Mining Fatigue: bring water breathing." },
+				{ "ancient", "The Warden: sneak, and keep off the shriekers." }, { "antique", "The Warden: sneak, and keep off the shriekers." },
+				{ "trial", "Trial spawners; the vaults open with trial keys." }, { "épreuve", "Trial spawners; the vaults open with trial keys." },
+				{ "mansion", "Vindicators and evokers: totems of undying." }, { "manoir", "Vindicators and evokers: totems of undying." },
+				{ "outpost", "Pillagers; the captain gives Bad Omen." }, { "avant-poste", "Pillagers; the captain gives Bad Omen." },
+				{ "pyramid", "TNT under the blue block: don't step on it." }, { "pyramide", "TNT under the blue block: don't step on it." },
+				{ "jungle", "Tripwire arrows; a lever puzzle opens a chest." },
+				{ "bastion", "Piglins: wear gold (the brutes attack anyway)." },
+				{ "fortress", "Blazes and wither skeletons; nether wart." }, { "forteresse", "Blazes and wither skeletons; nether wart." },
+				{ "end ship", "The elytra and a dragon head." }, { "navire", "The elytra and a dragon head." },
+				{ "end city", "Shulkers; the ship (elytra) may be close." }, { "cité de l'end", "Shulkers; the ship (elytra) may be close." },
+				{ "shipwreck", "Its map chest leads to buried treasure." }, { "épave", "Its map chest leads to buried treasure." },
+				{ "treasure", "Dig down: a heart of the sea." }, { "trésor", "Dig down: a heart of the sea." },
+				{ "portal", "A gold chest; fix the portal with obsidian." }, { "portail", "A gold chest; fix the portal with obsidian." },
+				{ "igloo", "Some hide a basement under the carpet." },
+				{ "hut", "A witch, and a black cat." }, { "cabane", "A witch, and a black cat." },
+				{ "trail", "Brush the suspicious gravel: sherds." }, { "piste", "Brush the suspicious gravel: sherds." },
+				{ "ruin", "Drowned; brush the suspicious sand." },
+				{ "village", "Villagers to trade with; the bell is in the middle." } };
+			for (String[] t : tips) if (n.contains(t[0])) return t[1];
+			return "";
 		}
 
 		/** The keys, and a button doing each one's action. */
@@ -936,7 +1001,28 @@ public class BaseScoutRoute implements ClientModInitializer {
 					status = "Loaded \"" + n + "\"";
 					sure = null;
 					reopen();
-				}).pos(cx + 176, ry).size(50, 20).build());
+				}).pos(cx + 92, ry).size(44, 20).build());
+				Button send = this.addRenderableWidget(Button.builder(Component.literal("Share"), b -> {
+					status = shareRoute(SAVED.get(n)) ? "Shared in the chat" : "Too long for the chat";
+					sure = null;
+					reopen();
+				}).pos(cx + 138, ry).size(44, 20).build());
+				send.active = Minecraft.getInstance().getConnection() != null;
+				this.addRenderableWidget(Button.builder(Component.literal("Rename"), b -> {   // to the name typed above
+					String to = name.trim();
+					if (to.isEmpty()) status = "Type the new name above";
+					else if (!to.equals(n)) {
+						Map<String, JsonObject> kept = new LinkedHashMap<>();
+						SAVED.forEach((k2, v) -> kept.put(k2.equals(n) ? to : k2, v));
+						SAVED.clear();
+						SAVED.putAll(kept);
+						save();
+						status = "Renamed to \"" + to + "\"";
+						name = "";
+					}
+					sure = null;
+					reopen();
+				}).pos(cx + 184, ry).size(48, 20).build());
 				this.addRenderableWidget(Button.builder(Component.literal(n.equals(sure) ? "Sure?" : "Delete"), b -> {
 					if (n.equals(sure)) {
 						SAVED.remove(n);
@@ -945,7 +1031,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 						sure = null;
 					} else sure = n;
 					reopen();
-				}).pos(cx + 228, ry).size(52, 20).build());
+				}).pos(cx + 234, ry).size(46, 20).build());
 			}
 			if (pages > 1) for (int d = -1; d <= 1; d += 2) {
 				int by = d;
@@ -995,14 +1081,39 @@ public class BaseScoutRoute implements ClientModInitializer {
 			graphics.fill(cx - 7, top, cx - 6, top + 216, 0xFF555555);   // between the sidebar and the page
 			super.extractRenderState(graphics, mouseX, mouseY, delta);
 			graphics.text(this.font, "Base Scout Route", x - 214, top + 2, 0xFFFFFFFF);
-			graphics.text(this.font, new String[] { "Keys", "Display", "Sounds and tips", "Saved routes" }[page], cx, top + 2, 0xFFFFD85A);
+			graphics.text(this.font, new String[] { "Route", "Keys", "Display", "Sounds and tips", "Saved routes" }[page], cx, top + 2, 0xFFFFD85A);
 			if (page == 0) {
-				graphics.text(this.font, "Click one, then press a key or a combo", cx, top + 18, 0xFFAAAAAA);
-				for (int i = 0; i < 3; i++) graphics.text(this.font, ACTIONS[i], cx, top + 46 + i * 24, 0xFFFFFFFF);
-				graphics.text(this.font, "(Esc: cancel)", cx, top + 120, 0xFFAAAAAA);
+				Minecraft mc = Minecraft.getInstance();
+				boolean here = mc.player != null && inDim(mc);
+				graphics.text(this.font, STOPS.isEmpty() ? "No route now: paste one from the site."
+						: STOPS.size() + " stops · " + dimName() + (next < STOPS.size() ? " · next: stop " + (next + 1) : " · done"), cx, top + 18, 0xFFAAAAAA);
+				for (int i = 0; i < 4 && stopPage * 4 + i < STOPS.size(); i++) {
+					int k = stopPage * 4 + i, ry = top + 34 + i * 30;
+					Stop st = STOPS.get(k);
+					String info = "x " + st.x() + "  z " + st.z() + (st.y() != null ? "  Y " + st.y() : "");
+					if (here) {
+						double dx = st.x() + 0.5 - mc.player.getX(), dz = st.z() + 0.5 - mc.player.getZ();
+						int dir = Math.floorMod((int) Math.round(Math.atan2(dx, -dz) / (Math.PI / 4)), 8);
+						info += " · " + Math.round(Math.hypot(dx, dz)) + " blocks " + new String[] { "N", "NE", "E", "SE", "S", "SW", "W", "NW" }[dir];
+					}
+					int col = k < next ? 0xFF777777 : k == next ? 0xFFFFFF55 : 0xFFFFFFFF;
+					String title = (k + 1) + ". " + st.name() + (k < next ? "  (done)" : "");
+					graphics.text(this.font, title.length() > 40 ? title.substring(0, 39) + "…" : title, cx, ry, col);
+					graphics.text(this.font, info, cx, ry + 11, k < next ? 0xFF666666 : 0xFFAAAAAA);
+				}
+				if (next < STOPS.size()) {
+					String tip = about(STOPS.get(next).name());
+					if (!tip.isEmpty()) graphics.text(this.font, "Next: " + tip, cx, top + 158, 0xFF55FFFF);
+				}
+				int pages = Math.max(1, (STOPS.size() + 3) / 4);
+				if (pages > 1) graphics.centeredText(this.font, (stopPage + 1) + "/" + pages, cx + 228, top + 202, 0xFFAAAAAA);
 			} else if (page == 1) {
-				graphics.text(this.font, "The stop's mark, then the box:", cx, top + 16, 0xFFAAAAAA);
+				graphics.text(this.font, "Click one, then press a key or a combo", cx, top + 18, 0xFFAAAAAA);
+				for (int i = 0; i < 3; i++) graphics.text(this.font, new String[] { "Next stop", "Stop before", "Show / hide" }[i], cx, top + 46 + i * 24, 0xFFFFFFFF);
+				graphics.text(this.font, "(Esc: cancel)", cx, top + 120, 0xFFAAAAAA);
 			} else if (page == 2) {
+				graphics.text(this.font, "The stop's mark, then the box:", cx, top + 16, 0xFFAAAAAA);
+			} else if (page == 3) {
 				graphics.text(this.font, "Ding: a bell on reaching a stop.", cx, top + 104, 0xFFAAAAAA);
 				graphics.text(this.font, "Close alert: when the stop comes in sight.", cx, top + 116, 0xFFAAAAAA);
 				graphics.text(this.font, "Nether tip: far away, the Nether's way.", cx, top + 128, 0xFFAAAAAA);
@@ -1015,11 +1126,11 @@ public class BaseScoutRoute implements ClientModInitializer {
 				if (names.isEmpty()) graphics.text(this.font, "None yet: name the route, then Save.", cx, top + 90, 0xFFAAAAAA);
 				for (int i = 0; i < 5 && savedPage * 5 + i < names.size(); i++) {
 					String n = names.get(savedPage * 5 + i), d = SAVED.get(n).get("dim").getAsString();
-					String shownName = n.length() > 14 ? n.substring(0, 13) + "…" : n;
-					int ry = top + 90 + i * 22;
+					String shownName = n.length() > 12 ? n.substring(0, 11) + "…" : n;
+					int ry = top + 86 + i * 22;
 					graphics.text(this.font, shownName, cx, ry, 0xFFFFFF55);
-					graphics.text(this.font, SAVED.get(n).getAsJsonArray("stops").size() + " · " + (d.endsWith("the_nether") ? "Nether" : d.endsWith("the_end") ? "End" : "Overworld"),
-							cx + 4 + this.font.width(shownName), ry, 0xFFAAAAAA);
+					graphics.text(this.font, SAVED.get(n).getAsJsonArray("stops").size() + " stops · " + (d.endsWith("the_nether") ? "Nether" : d.endsWith("the_end") ? "End" : "Overworld"),
+							cx, ry + 10, 0xFFAAAAAA);
 				}
 				int pages = Math.max(1, (names.size() + 4) / 5);
 				if (pages > 1) graphics.centeredText(this.font, (savedPage + 1) + "/" + pages, cx + 228, top + 202, 0xFFAAAAAA);
