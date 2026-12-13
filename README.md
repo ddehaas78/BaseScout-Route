@@ -33,13 +33,13 @@ A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base S
 | `/route list` | Lists every stop in the chat: the ones done in grey (✔), the next one in yellow (➜) with how far it is, the others with the length of each leg (+695). |
 | `/route hide` | Hides the top of the screen. |
 | `/route show` | Shows them again. |
-| `/route edit` | Opens a window to change the box at the top of the screen: drag it with the mouse wherever you want it, drag one of its corners (the small white squares) to make it bigger or smaller (or the wider handle in the middle of its top or bottom, to resize it around its middle), and pick its text's colour on the colour wheel (with a brightness bar next to it). **-** and **+** under the wheel set the opacity of its background, from 0 % (none) to 100 %. **Reset** puts it back at the top middle, normal size, yellow, with its usual background; **Done** or Esc closes. All of it is kept. |
+| `/route edit` | Opens a window to change the box at the top of the screen: drag it with the mouse wherever you want it, drag one of its corners (the small white squares) to make it bigger or smaller (or the wider handle in the middle of its top or bottom, to resize it around its middle), and pick its text's colour on the colour wheel (with a brightness bar next to it). Drag the bar under the wheel to set the opacity of its background, from 0 % (none) to 100 %. **Reset** puts it back at the top middle, normal size, yellow, with its usual background; **Done** or Esc closes. All of it is kept. |
 | `/route save <name>` | Keeps the route under that name (with where you are in it). |
 | `/route load` | Lists the saved routes: click one to load it. |
 | `/route load <name>` | Loads a saved route (Tab suggests the names). |
 | `/route delete <name>` | Deletes a saved route. |
 | `/route team accept <name>` · `/route team decline <name>` | Answers a squad invite (the chat's [Accept] / [Decline] run them). |
-| `/route gui` | Opens the settings window: the route's keys (with a button doing each one), what is shown, **Edit the box** (see below), and the **Saved routes** tab: save the route under a name, load or delete a saved one. On its **Route** page, ✔ and names show who in your squad reached each stop (kept for each route); **Clear marks** (click twice) removes them. |
+| `/route gui` | Opens the settings window: the route's keys (with a button doing each one), what is shown, **Edit the box** (see below), and the **Saved routes** tab: save the route under a name, load or delete a saved one. On its **Route** page, ✔ and names show who in your squad reached each stop (kept for each route); **Clear marks** (click twice) removes them. The **Team** page has your friends and squad, and **Squad chat** sends short messages to the squad. |
 | `/route share` | Writes the route in the chat (`/route paste …`): the players who have the mod get a link under it to load it with a click. Only a route that fits in the chat (256 characters). |
 | `/route clear` | Deletes the route. |
 
@@ -70,6 +70,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
+| 1.26.0 | Team: a **Squad chat** page in `/route gui` (not in the game chat). The leader can turn on **Auto-share route** so newcomers get it. Each member has their own colour. Log back in within 30 minutes and you are taken back into your squad. **Block** on an invite ignores that player's invites, routes and messages (**Unblock** on the Team page). `/route edit`: the background's opacity is now a bar you drag. Everyone in the squad should update |
 | 1.25.0 | `/route edit`: **-** / **+** set how see-through the box's background is (0 to 100 %; the text and arrow stay as they are). Team: the squad's ✔ marks are kept for each route, so they come back after a restart; **Clear marks** on the Route page (click twice) removes this route's |
 | 1.24.1 | Team: someone who logs off leaves the squad (the others are told; a leader logging off hands it to the next A to Z), and nothing is sent to players who aren't online, so no more "No player was found" |
 | 1.24.0 | Team: **Send route to squad** goes only to those who don't have your route yet, with its name (saved routes keep theirs); a route received shows on the Team page (**Load it** / **Ignore**, ✉ on the Team tab), not in the chat. The Team page lists the squad apart from your friends: who has your route, the last stop each reached. Whoever starts a squad leads it (inviting someone doesn't make you leader): the leader can **Kick** (click twice); if the leader leaves, the next one A to Z leads. F9 now really opens `/route gui` (1.23.0's F9 was set right on the first world joined) |
