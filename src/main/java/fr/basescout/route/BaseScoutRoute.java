@@ -560,8 +560,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 		return (SHOW[0] ? n + "/" + total + (parts.isEmpty() ? "" : "  ") : "") + String.join(" · ", parts);
 	}
 
-	/** The next stop's mark, in the box's colour: a beacon's beam where it is (too far to be drawn: 96 blocks away in its
-	 *  direction, wider), or a square on the ground above it (when that ground is loaded). */
+	/** The next stop's mark, in the box's colour, once its ground is loaded (within the render distance): a beacon's beam
+	 *  where it is (wider far away, to stay visible), or a square on the ground above it. */
 	private static void beam(LevelRenderContext context) {
 		Minecraft mc = Minecraft.getInstance();
 		if (!shown || mark == 2 || mc.player == null || mc.level == null || next >= STOPS.size()) return;
@@ -571,8 +571,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 		Vec3 cam = context.levelState().cameraRenderState.pos;
 		int bx = (int) Math.floor(s.x() * f), bz = (int) Math.floor(s.z() * f);
 		double dx = bx + 0.5 - cam.x, dz = bz + 0.5 - cam.z, d = Math.hypot(dx, dz);
+		if (!mc.level.hasChunk(bx >> 4, bz >> 4)) return;
 		if (mark == 1) {
-			if (!mc.level.hasChunk(bx >> 4, bz >> 4)) return;
 			float h = (float) Math.max(0.5, d / 120), e = h / 8, x0 = (float) dx - h, x1 = (float) dx + h, z0 = (float) dz - h, z1 = (float) dz + h;
 			float y = (float) (mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz) + 0.02 - cam.y);
 			int fill = 0x50000000 | hudColor, edge = 0xC0000000 | hudColor;
@@ -586,11 +586,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			return;
 		}
 		if (d < 2) return;   // standing in it
-		if (d > 96) {
-			dx *= 96 / d;
-			dz *= 96 / d;
-		}
-		float r = (float) Math.max(0.4, Math.min(d, 96) / 120);
+		float r = (float) Math.max(0.25, d / 400);   // a beacon's own glow up close
 		PoseStack ps = context.poseStack();
 		ps.pushPose();
 		ps.translate(dx - 0.5, -64 - cam.y, dz - 0.5);   // the beam centres itself on the block
