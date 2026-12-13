@@ -69,6 +69,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
+| 1.17.1 | The beam and the square stop at your render distance (Options › Video), even where the game keeps chunks loaded further |
 | 1.17.0 | The beam and the square show only once the stop is within the render distance, where it really is. More stops carry their height from the site (v142): strongholds, nether fortresses, bastions, ocean monuments, End cities and End ships |
 | 1.16.0 | The beam is a beacon's, so it shows with shaders too. `/route gui`: the stop's mark is a beam, a square on the ground, or none; the window no longer blurs the game, and the box shows sharp above it. A deep stop's distance counts the height too |
 | 1.15.0 | One route per server or world: joining one brings back its own route (a server or world that never had one starts with none; the first one you join keeps the route you had) |

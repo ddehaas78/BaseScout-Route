@@ -571,7 +571,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		Vec3 cam = context.levelState().cameraRenderState.pos;
 		int bx = (int) Math.floor(s.x() * f), bz = (int) Math.floor(s.z() * f);
 		double dx = bx + 0.5 - cam.x, dz = bz + 0.5 - cam.z, d = Math.hypot(dx, dz);
-		if (!mc.level.hasChunk(bx >> 4, bz >> 4)) return;
+		if (d > mc.options.getEffectiveRenderDistance() * 16 || !mc.level.hasChunk(bx >> 4, bz >> 4)) return;   // only within the render distance
 		if (mark == 1) {
 			float h = (float) Math.max(0.5, d / 120), e = h / 8, x0 = (float) dx - h, x1 = (float) dx + h, z0 = (float) dz - h, z1 = (float) dz + h;
 			float y = (float) (mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz) + 0.02 - cam.y);
