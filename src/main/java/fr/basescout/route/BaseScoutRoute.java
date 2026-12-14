@@ -1236,6 +1236,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			graphics.fill(ox, oy + 2, at, oy + 4, 0xFFFFFFFF);
 			graphics.fill(at - 2, oy - 2, at + 2, oy + 8, 0xFFFFFFFF);
 			graphics.centeredText(this.font, "Background: " + Math.round(hudBg * 100 / 255f) + "%", this.width / 2, oy + 11, 0xFFFFFFFF);
+			if (drag == 1) graphics.fill(this.width / 2, 0, this.width / 2 + 1, this.height, hudX == 0.5f ? 0xFF55FF55 : 0x60FFFFFF);   // the middle line, green when centred
 			editFrame = System.currentTimeMillis();
 			box(graphics, true);
 		}
@@ -1298,6 +1299,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			} else {
 				double left = Math.max(0, Math.min(this.width - boxW, mx - grabX)), top = Math.max(0, Math.min(this.height - boxH, my - grabY));
 				hudX = (float) ((left + boxW / 2.0) / this.width);
+				if (Math.abs(left + boxW / 2.0 - this.width / 2.0) <= 8) hudX = 0.5f;   // close to the middle: snaps to it
 				hudY = (float) (top / this.height);
 			}
 			return true;
@@ -1347,7 +1349,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		@Override
 		protected void init() {
 			int x = this.width / 2, sx = x - 214;
-			top = Math.max(4, this.height / 2 - 108);
+			top = Math.max(6, this.height / 2 - 113);
 			String[] tabs = { "Route", "Keys", "Display", "Sounds and tips", "Saved routes (" + SAVED.size() + ")", teamLabel(), chatLabel() };
 			for (int t = 0; t < 7; t++) {   // the sidebar
 				int p = t;
@@ -1375,9 +1377,9 @@ public class BaseScoutRoute implements ClientModInitializer {
 					sure = null;
 				} else sure = "\u0000clear";
 				reopen();
-			}).pos(sx, top + 172).size(130, 20).build());
+			}).pos(sx, top + 182).size(130, 20).build());   // a gap under the pages
 			wipe.active = !STOPS.isEmpty();
-			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).pos(sx, top + 196).size(130, 20).build());
+			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).pos(sx, top + 206).size(130, 20).build());
 			page = Math.max(0, Math.min(6, page));
 			int cx = x - 66;   // the page, right of the sidebar
 			if (page == 0) stopsPage(cx);
@@ -1425,13 +1427,13 @@ public class BaseScoutRoute implements ClientModInitializer {
 
 		/** The squad's last messages (drawn below), a box to type one and Send (or Enter). */
 		private void chatPage(int cx) {
-			EditBox box = new EditBox(this.font, cx, top + 196, 220, 20, Component.literal("Message"));
+			EditBox box = new EditBox(this.font, cx, top + 206, 220, 20, Component.literal("Message"));
 			box.setMaxLength(120);   // fits /msg's 256 characters with the names
 			box.setValue(draft);
 			box.setResponder(v -> draft = v);
 			this.addRenderableWidget(box);
 			this.setFocused(box);
-			sendButton = this.addRenderableWidget(Button.builder(Component.literal("Send"), b -> sendDraft()).pos(cx + 224, top + 196).size(56, 20).build());
+			sendButton = this.addRenderableWidget(Button.builder(Component.literal("Send"), b -> sendDraft()).pos(cx + 224, top + 206).size(56, 20).build());
 			updateSend();
 		}
 
@@ -1486,7 +1488,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			wrapChat();
 			chatScroll = Math.min(chatScroll, Math.max(0, chatLines.size() - 16));
 			graphics.text(this.font, SQUAD.isEmpty() ? "No squad now: invite a friend on the Team page." : chatScroll > 0 ? "Older messages: wheel down for the newest." : "Your squad's messages (by /msg).", cx, top + 18, 0xFFAAAAAA);
-			for (int i = chatLines.size() - 1 - chatScroll, y = top + 184; i >= 0 && y >= top + 30; i--, y -= 10) {
+			for (int i = chatLines.size() - 1 - chatScroll, y = top + 194; i >= 0 && y >= top + 30; i--, y -= 10) {
 				String line = chatLines.get(i)[0], who = chatLines.get(i)[1];
 				if (who != null && line.startsWith(who)) {
 					graphics.text(this.font, who, cx, y, colorOf(who));
@@ -1647,20 +1649,20 @@ public class BaseScoutRoute implements ClientModInitializer {
 				leave();
 				status = "You left the squad";
 				reopen();
-			}).pos(cx, top + 196).size(100, 20).build());
+			}).pos(cx, top + 206).size(100, 20).build());
 			out.active = in && !SQUAD.isEmpty();
 			Button give = this.addRenderableWidget(Button.builder(Component.literal("Send route to squad"), b -> {
 				int n = routeToSquad();
 				status = n < 0 ? "This route is too long for /msg" : n == 0 ? "Everyone in the squad has it" : "Sent to " + n + (n == 1 ? " member" : " members");
 				reopen();
-			}).pos(cx + 104, top + 196).size(120, 20).build());
+			}).pos(cx + 104, top + 206).size(120, 20).build());
 			give.active = in && !SQUAD.isEmpty() && !STOPS.isEmpty();
 			if (pages > 1) for (int d = -1; d <= 1; d += 2) {
 				int by = d;
 				Button turn = this.addRenderableWidget(Button.builder(Component.literal(d < 0 ? "<" : ">"), b -> {
 					teamPage += by;
 					reopen();
-				}).pos(d < 0 ? cx + 228 : cx + 260, top + 196).size(20, 20).build());
+				}).pos(d < 0 ? cx + 228 : cx + 260, top + 206).size(20, 20).build());
 				turn.active = d < 0 ? teamPage > 0 : teamPage < pages - 1;
 			}
 		}
@@ -1693,18 +1695,18 @@ public class BaseScoutRoute implements ClientModInitializer {
 				this.addRenderableWidget(Button.builder(Component.literal("Back"), b -> {
 					detail = -1;
 					reopen();
-				}).pos(cx, top + 196).size(60, 20).build());
+				}).pos(cx, top + 206).size(60, 20).build());
 				Button go = this.addRenderableWidget(Button.builder(Component.literal("Go"), b -> {
 					next = detail;
 					shown = true;
 					save();
 					reopen();
-				}).pos(cx + 64, top + 196).size(60, 20).build());
+				}).pos(cx + 64, top + 206).size(60, 20).build());
 				go.active = detail != next;
 				return;
 			}
 			this.addRenderableWidget(Button.builder(Component.literal("Paste a route"), b -> Minecraft.getInstance().gui.setScreen(new PasteScreen()))
-					.pos(cx, top + 196).size(90, 20).build());
+					.pos(cx, top + 206).size(90, 20).build());
 			Button wipeMarks = this.addRenderableWidget(Button.builder(Component.literal("\u0002marks".equals(sure) ? "Sure?" : "Clear marks"), b -> {   // this route's (clicked twice)
 				if ("\u0002marks".equals(sure)) {
 					SQUAD_DONE.remove(myHave());
@@ -1712,7 +1714,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 					sure = null;
 				} else sure = "\u0002marks";
 				reopen();
-			}).pos(cx + 94, top + 196).size(78, 20).build());
+			}).pos(cx + 94, top + 206).size(78, 20).build());
 			wipeMarks.active = SQUAD_DONE.containsKey(myHave());
 			int pages = Math.max(1, (STOPS.size() + 3) / 4);
 			stopPage = Math.max(0, Math.min(stopPage, pages - 1));
@@ -1731,7 +1733,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 				Button turn = this.addRenderableWidget(Button.builder(Component.literal(d < 0 ? "<" : ">"), b -> {
 					stopPage += by;
 					reopen();
-				}).pos(d < 0 ? cx + 176 : cx + 260, top + 196).size(20, 20).build());
+				}).pos(d < 0 ? cx + 176 : cx + 260, top + 206).size(20, 20).build());
 				turn.active = d < 0 ? stopPage > 0 : stopPage < pages - 1;
 			}
 		}
@@ -1931,7 +1933,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 					savedPage += by;
 					sure = null;
 					reopen();
-				}).pos(d < 0 ? cx + 176 : cx + 260, top + 196).size(20, 20).build());
+				}).pos(d < 0 ? cx + 176 : cx + 260, top + 206).size(20, 20).build());
 				turn.active = d < 0 ? savedPage > 0 : savedPage < pages - 1;
 			}
 		}
@@ -1992,8 +1994,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 		@Override
 		public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
 			int x = this.width / 2, cx = x - 66;
-			graphics.fill(x - 222, top - 6, x + 222, top + 222, 0x80000000);   // the panel
-			graphics.fill(cx - 7, top, cx - 6, top + 216, 0xFF555555);   // between the sidebar and the page
+			graphics.fill(x - 222, top - 6, x + 222, top + 232, 0x80000000);   // the panel
+			graphics.fill(cx - 7, top, cx - 6, top + 226, 0xFF555555);   // between the sidebar and the page
 			if (page == 6) chatUnread = false;
 			chatTab.setMessage(Component.literal(chatLabel()));   // a message can come while the window is open
 			super.extractRenderState(graphics, mouseX, mouseY, delta);
@@ -2042,7 +2044,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 					if (!tip.isEmpty()) graphics.text(this.font, "Next: " + tip, cx, top + 158, 0xFF55FFFF);
 				}
 				int pages = Math.max(1, (STOPS.size() + 3) / 4);
-				if (pages > 1) graphics.centeredText(this.font, (stopPage + 1) + "/" + pages, cx + 228, top + 202, 0xFFAAAAAA);
+				if (pages > 1) graphics.centeredText(this.font, (stopPage + 1) + "/" + pages, cx + 228, top + 212, 0xFFAAAAAA);
 			} else if (page == 1) {
 				graphics.text(this.font, "Click one, then press a key or a combo", cx, top + 18, 0xFFAAAAAA);
 				for (int i = 0; i < 4; i++) graphics.text(this.font, new String[] { "Next stop", "Stop before", "Show / hide", "Open this window" }[i], cx, top + 46 + i * 24, 0xFFFFFFFF);
@@ -2117,7 +2119,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 							cx, ry + 10, 0xFFAAAAAA);
 				}
 				int pages = Math.max(1, (names.size() + 4) / 5);
-				if (pages > 1) graphics.centeredText(this.font, (savedPage + 1) + "/" + pages, cx + 228, top + 202, 0xFFAAAAAA);
+				if (pages > 1) graphics.centeredText(this.font, (savedPage + 1) + "/" + pages, cx + 228, top + 212, 0xFFAAAAAA);
 			}
 			if (Minecraft.getInstance().level != null) {   // the box, sharp, above the window's shade
 				editFrame = System.currentTimeMillis();

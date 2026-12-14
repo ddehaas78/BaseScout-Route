@@ -33,7 +33,7 @@ A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base S
 | `/route list` | Lists every stop in the chat: the ones done in grey (✔), the next one in yellow (➜) with how far it is, the others with the length of each leg (+695). |
 | `/route hide` | Hides the top of the screen. |
 | `/route show` | Shows them again. |
-| `/route edit` | Opens a window to change the box at the top of the screen: drag it with the mouse wherever you want it, drag one of its corners (the small white squares) to make it bigger or smaller (or the wider handle in the middle of its top or bottom, to resize it around its middle), and pick its text's colour on the colour wheel (with a brightness bar next to it). Drag the bar under the wheel to set the opacity of its background, from 0 % (none) to 100 %. **Reset** puts it back at the top middle, normal size, yellow, with its usual background; **Done** or Esc closes. All of it is kept. |
+| `/route edit` | Opens a window to change the box at the top of the screen: drag it with the mouse wherever you want it (near the middle of the screen it snaps to the centre, and the middle line turns green), drag one of its corners (the small white squares) to make it bigger or smaller (or the wider handle in the middle of its top or bottom, to resize it around its middle), and pick its text's colour on the colour wheel (with a brightness bar next to it). Drag the bar under the wheel to set the opacity of its background, from 0 % (none) to 100 %. **Reset** puts it back at the top middle, normal size, yellow, with its usual background; **Done** or Esc closes. All of it is kept. |
 | `/route save <name>` | Keeps the route under that name (with where you are in it). |
 | `/route load` | Lists the saved routes: click one to load it. |
 | `/route load <name>` | Loads a saved route (Tab suggests the names). |
@@ -51,7 +51,7 @@ Each server (by its address) and each single-player world (by its name) keeps it
 
 ## Install
 
-Fabric Loader 0.19.3 or newer (the same as Fabric API for 26.3) and Fabric API for 26.3, then the mod's `.jar` in `.minecraft/mods/`. The mod only shows things on your screen and sends nothing to the server, except the chat message of `/route share`; check that the server you play on allows waypoint mods.
+Fabric Loader 0.19.3 or newer (the same as Fabric API for 26.3) and Fabric API for 26.3, then the mod's `.jar` in `.minecraft/mods/`. The mod only shows things on your screen. The only things it sends to the server are the chat message of `/route share` and, if you use the Team features, private `/msg` messages to your friends and squad (invites, routes, the stops you reach, squad chat); check that the server you play on allows waypoint mods.
 
 **Update check**: the first time you join a world in a game session, the mod asks Modrinth (api.modrinth.com) whether a newer version of it is out. It sends only that version request (the mod's and Minecraft's versions, the loader), no personal data; as with any web request, Modrinth sees your IP address. To turn it off: `/route gui` › **Sounds and tips** › **Update check: OFF**, then no request is made.
 
@@ -72,6 +72,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
+| 1.29.0 | `/route edit`: the box snaps to the middle of the screen as you drag it, with a line that turns green, so you can move it lower and keep it centred. `/route gui` is a little taller, with a space above **Clear route** |
 | 1.28.0 | **Arrival distance**: drag the bar on the Display page of `/route gui` to choose how close counts as reaching a stop (5 to 50 blocks, 10 as before). Team: **Auto-share route** can be set before you invite anyone |
 | 1.27.0 | `/route gui` updates while it is open. **Squad chat**: the whole page, the last 100 messages, scroll with the mouse wheel; 3 messages in 3 seconds means a 5-second wait. **Route** page: click a stop for its details. A chat line tells you when a newer version is on Modrinth (**Update check** in Sounds and tips turns it off) |
 | 1.26.0 | Team: a **Squad chat** page in `/route gui` (not in the game chat). The leader can turn on **Auto-share route** so newcomers get it. Each member has their own colour. Log back in within 30 minutes and you are taken back into your squad. **Block** on an invite ignores that player's invites, routes and messages (**Unblock** on the Team page). `/route edit`: the background's opacity is now a bar you drag. Everyone in the squad should update |
