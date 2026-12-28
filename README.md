@@ -1,6 +1,6 @@
 # Base Scout Route
 
-A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base Scout](https://github.com/ddehaas78/Base-Scout) site shows in game. The next stop is at the top of the screen with the game's arrow turned towards it, and reaching it moves on to the next one.
+A client mod for **Fabric, Minecraft Java 26.4** (26.4 and 26.4.1; for 26.3, use version 1.29.0): a route planned on the [Base Scout](https://github.com/ddehaas78/Base-Scout) site shows in game. The next stop is at the top of the screen with the game's arrow turned towards it, and reaching it moves on to the next one.
 
 **Download**: the `.jar` of each version is on the [Releases](https://github.com/ddehaas78/BaseScout-Route/releases) page.
 
@@ -43,7 +43,7 @@ A client mod for **Fabric, Minecraft Java 26.3**: a route planned on the [Base S
 | `/route share` | Writes the route in the chat (`/route paste …`): the players who have the mod get a link under it to load it with a click. Only a route that fits in the chat (256 characters). |
 | `/route clear` | Deletes the route. |
 
-**Keys**: `/route gui` opens the mod's own settings window. So does a key you can pick in **Options › Controls › Key Binds › Base Scout Route** (none at first), and, with [Mod Menu](https://modrinth.com/mod/modmenu) 21.0.0 or newer, the mod's config button. In it: a key for next stop, stop before, and show / hide, alone or with Ctrl / Shift / Alt (for example Ctrl + Shift + L). Click an action, then press the keys; **Clear** takes the key off; none is set at first. Below them, the first button picks the stop's mark: **Beam**, **Square** (on the ground, when it's loaded) or **No mark**, and **Number**, **Name**, **Distance** and **Y** choose what the box shows (the same spot in the other dimension always shows). **Edit the box** opens `/route edit` from there (place, size, colour) (in a world), and **Done** in it comes back to the keys. A key used by the route does nothing else in the game, so a combo is safer than a key alone.
+**Keys**: `/route gui` opens the mod's own settings window. So does a key you can pick in **Options › Controls › Key Binds › Base Scout Route** (none at first), and, with [Mod Menu](https://modrinth.com/mod/modmenu) 22.0.0 or newer, the mod's config button. In it: a key for next stop, stop before, and show / hide, alone or with Ctrl / Shift / Alt (for example Ctrl + Shift + L). Click an action, then press the keys; **Clear** takes the key off; none is set at first. Below them, the first button picks the stop's mark: **Beam**, **Square** (on the ground, when it's loaded) or **No mark**, and **Number**, **Name**, **Distance** and **Y** choose what the box shows (the same spot in the other dimension always shows). **Edit the box** opens `/route edit` from there (place, size, colour) (in a world), and **Done** in it comes back to the keys. A key used by the route does nothing else in the game, so a combo is safer than a key alone.
 
 ![/route list in the chat](docs/list.png)
 
@@ -51,7 +51,7 @@ Each server (by its address) and each single-player world (by its name) keeps it
 
 ## Install
 
-Fabric Loader 0.19.3 or newer (the same as Fabric API for 26.3) and Fabric API for 26.3, then the mod's `.jar` in `.minecraft/mods/`. The mod only shows things on your screen. The only things it sends to the server are the chat message of `/route share` and, if you use the Team features, private `/msg` messages to your friends and squad (invites, routes, the stops you reach, squad chat); check that the server you play on allows waypoint mods.
+Fabric Loader 0.20.1 or newer and Fabric API for 26.4, then the mod's `.jar` in `.minecraft/mods/`. The mod only shows things on your screen. The only things it sends to the server are the chat message of `/route share` and, if you use the Team features, private `/msg` messages to your friends and squad (invites, routes, the stops you reach, squad chat); check that the server you play on allows waypoint mods.
 
 **Update check**: the first time you join a world in a game session, the mod asks Modrinth (api.modrinth.com) whether a newer version of it is out. It sends only that version request (the mod's and Minecraft's versions, the loader), no personal data; as with any web request, Modrinth sees your IP address. To turn it off: `/route gui` › **Sounds and tips** › **Update check: OFF**, then no request is made.
 
@@ -66,12 +66,13 @@ Fabric Loader 0.19.3 or newer (the same as Fabric API for 26.3) and Fabric API f
 - **On a computer with Java 25**: `gradlew build` (Windows) or `./gradlew build`; the `.jar` lands in `build/libs/`.
 - **On Modrinth**: for a `v…` tag, the GitHub build also runs `./gradlew modrinth` (Modrinth's Minotaur plugin), which uploads the version to the Modrinth project named by `modrinth_id` in `gradle.properties`. It needs a Modrinth token with the "Create versions" scope, kept as the `MODRINTH_TOKEN` secret of this GitHub repository. The version's notes on Modrinth are its row in the **Versions** table below, so write that row before the tag.
 
-Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Everything is in `src/main/java/fr/basescout/route/BaseScoutRoute.java` (and `ModMenuHook.java` for Mod Menu's config button, `mixin/KeyboardHandlerMixin.java` for the keys); the screenshots of this page are in `docs/`.
+Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.4.1). Everything is in `src/main/java/fr/basescout/route/BaseScoutRoute.java` (and `ModMenuHook.java` for Mod Menu's config button, `mixin/KeyboardHandlerMixin.java` for the keys); the screenshots of this page are in `docs/`.
 
 ## Versions
 
 | Version | Changes |
 |---|---|
+| 1.30.0 | **Minecraft 26.4 and 26.4.1** (Fabric Loader 0.20.1 or newer, Fabric API for 26.4; Mod Menu 22 for its config button). Nothing else changes. For Minecraft 26.3, keep version 1.29.0 |
 | 1.29.0 | `/route edit`: the box snaps to the middle of the screen as you drag it, with a line that turns green, so you can move it lower and keep it centred. `/route gui` is a little taller, with a space above **Clear route** |
 | 1.28.0 | **Arrival distance**: drag the bar on the Display page of `/route gui` to choose how close counts as reaching a stop (5 to 50 blocks, 10 as before). Team: **Auto-share route** can be set before you invite anyone |
 | 1.27.0 | `/route gui` updates while it is open. **Squad chat**: the whole page, the last 100 messages, scroll with the mouse wheel; 3 messages in 3 seconds means a 5-second wait. **Route** page: click a stop for its details. A chat line tells you when a newer version is on Modrinth (**Update check** in Sounds and tips turns it off) |

@@ -1,4 +1,4 @@
-// Base Scout Route: Fabric 26.3 client mod (made from FabricMC/fabric-example-mod, branch 26.3)
+// Base Scout Route: Fabric 26.4 client mod (made from FabricMC/fabric-example-mod, branch 26.4.1)
 plugins {
 	id 'net.fabricmc.fabric-loom' version "${loom_version}"
 	id 'com.modrinth.minotaur' version '2.+'   // Modrinth's own plugin: the modrinth task uploads the .jar
@@ -16,7 +16,7 @@ dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
-	// Mod Menu: only to build ModMenuHook (its config button). Not needed to play; 21.0.0 so every 21.x for 26.3 works
+	// Mod Menu: only to build ModMenuHook (its config button). Not needed to play; 22.x is the one for 26.4
 	compileOnly("com.terraformersmc:modmenu:${project.modmenu_version}") { transitive = false }
 }
 
@@ -46,7 +46,7 @@ modrinth {
 	versionName = "Base Scout Route ${project.version}"
 	versionType = 'release'
 	uploadFile = jar   // this Loom (Minecraft 26.1 and newer) doesn't remap: the jar is the final file
-	gameVersions = [project.minecraft_version]
+	gameVersions = ['26.4', '26.4.1']   // built against 26.4.1; 26.4 has the same code in the parts the mod uses
 	loaders = ['fabric']
 	// the version's notes on Modrinth: its row in the Versions table of README.md, then the link to all of them
 	def row = file('README.md').readLines().find { it.startsWith("| ${project.version} | ") }
