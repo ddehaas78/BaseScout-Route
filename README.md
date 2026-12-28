@@ -53,6 +53,8 @@ Each server (by its address) and each single-player world (by its name) keeps it
 
 Fabric Loader 0.20.1 or newer and Fabric API for 26.4, then the mod's `.jar` in `.minecraft/mods/`. The mod only shows things on your screen. The only things it sends to the server are the chat message of `/route share` and, if you use the Team features, private `/msg` messages to your friends and squad (invites, routes, the stops you reach, squad chat); check that the server you play on allows waypoint mods.
 
+**Language**: `/route gui` has two small buttons at the top right, **EN** and **FR**. The darker one is the language in use; until you click one, the mod follows the game's language (French if it is French, English otherwise). The choice is saved. Commands and the messages sent to your squad do not depend on it.
+
 **Update check**: the first time you join a world in a game session, the mod asks Modrinth (api.modrinth.com) whether a newer version of it is out. It sends only that version request (the mod's and Minecraft's versions, the loader), no personal data; as with any web request, Modrinth sees your IP address. To turn it off: `/route gui` › **Sounds and tips** › **Update check: OFF**, then no request is made.
 
 ## The codes
@@ -72,6 +74,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.4.1). Eve
 
 | Version | Changes |
 |---|---|
+| 1.31.0 | **French**: the whole mod (window, box, chat lines, tips) in English or French. Two buttons, **EN** and **FR**, at the top right of `/route gui` (any page) switch it; until you pick one, it follows the game's language. Commands stay `/route …`. Squad members can use different languages |
 | 1.30.1 | **Minecraft 26.4 and 26.4.1** (Fabric Loader 0.20.1 or newer, Fabric API for 26.4; Mod Menu 22 for its config button). Nothing else changes. For Minecraft 26.3, keep version 1.29.0 |
 | 1.29.0 | `/route edit`: the box snaps to the middle of the screen as you drag it, with a line that turns green, so you can move it lower and keep it centred. `/route gui` is a little taller, with a space above **Clear route** |
 | 1.28.0 | **Arrival distance**: drag the bar on the Display page of `/route gui` to choose how close counts as reaching a stop (5 to 50 blocks, 10 as before). Team: **Auto-share route** can be set before you invite anyone |
