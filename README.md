@@ -1,6 +1,6 @@
 # Base Scout Route
 
-A client mod for **Fabric, Minecraft Java 26.4** (26.4 and 26.4.1; for 26.3, use version 1.29.0): a route planned on the [Base Scout](https://github.com/ddehaas78/Base-Scout) site shows in game. The next stop is at the top of the screen with the game's arrow turned towards it, and reaching it moves on to the next one.
+A client mod for **Fabric, Minecraft Java 26.3** (for 26.4, use version 1.31.0 or newer): a route planned on the [Base Scout](https://github.com/ddehaas78/Base-Scout) site shows in game. The next stop is at the top of the screen with the game's arrow turned towards it, and reaching it moves on to the next one.
 
 **Download**: the `.jar` of each version is on the [Releases](https://github.com/ddehaas78/BaseScout-Route/releases) page.
 
@@ -51,7 +51,7 @@ Each server (by its address) and each single-player world (by its name) keeps it
 
 ## Install
 
-Fabric Loader 0.20.1 or newer and Fabric API for 26.4, then the mod's `.jar` in `.minecraft/mods/`. The mod only shows things on your screen. The only things it sends to the server are the chat message of `/route share` and, if you use the Team features, private `/msg` messages to your friends and squad (invites, routes, the stops you reach, squad chat); check that the server you play on allows waypoint mods.
+Fabric Loader 0.20.1 or newer and Fabric API for 26.3, then the mod's `.jar` in `.minecraft/mods/`. The mod only shows things on your screen. The only things it sends to the server are the chat message of `/route share` and, if you use the Team features, private `/msg` messages to your friends and squad (invites, routes, the stops you reach, squad chat); check that the server you play on allows waypoint mods.
 
 **Language**: `/route gui` has two small buttons at the top right, **EN** and **FR**. The darker one is the language in use; until you click one, the mod follows the game's language (French if it is French, English otherwise). The choice is saved. Commands and the messages sent to your squad do not depend on it.
 
@@ -68,12 +68,13 @@ Fabric Loader 0.20.1 or newer and Fabric API for 26.4, then the mod's `.jar` in 
 - **On a computer with Java 25**: `gradlew build` (Windows) or `./gradlew build`; the `.jar` lands in `build/libs/`.
 - **On Modrinth**: for a `v…` tag, the GitHub build also runs `./gradlew modrinth` (Modrinth's Minotaur plugin), which uploads the version to the Modrinth project named by `modrinth_id` in `gradle.properties`. It needs a Modrinth token with the "Create versions" scope, kept as the `MODRINTH_TOKEN` secret of this GitHub repository. The version's notes on Modrinth are its row in the **Versions** table below, so write that row before the tag.
 
-Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.4.1). Everything is in `src/main/java/fr/basescout/route/BaseScoutRoute.java` (and `ModMenuHook.java` for Mod Menu's config button, `mixin/KeyboardHandlerMixin.java` for the keys); the screenshots of this page are in `docs/`.
+Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Everything is in `src/main/java/fr/basescout/route/BaseScoutRoute.java` (and `ModMenuHook.java` for Mod Menu's config button, `mixin/KeyboardHandlerMixin.java` for the keys); the screenshots of this page are in `docs/`.
 
 ## Versions
 
 | Version | Changes |
 |---|---|
+| 1.29.1 | **French** for Minecraft 26.3, like 1.31.0 does for 26.4: the whole mod in English or French, two buttons **EN** and **FR** at the top right of `/route gui`; until you pick one, it follows the game's language. Nothing else changes |
 | 1.31.0 | **French**: the whole mod (window, box, chat lines, tips) in English or French. Two buttons, **EN** and **FR**, at the top right of `/route gui` (any page) switch it; until you pick one, it follows the game's language. Commands stay `/route …`. Squad members can use different languages |
 | 1.30.1 | **Minecraft 26.4 and 26.4.1** (Fabric Loader 0.20.1 or newer, Fabric API for 26.4; Mod Menu 22 for its config button). Nothing else changes. For Minecraft 26.3, keep version 1.29.0 |
 | 1.29.0 | `/route edit`: the box snaps to the middle of the screen as you drag it, with a line that turns green, so you can move it lower and keep it centred. `/route gui` is a little taller, with a space above **Clear route** |

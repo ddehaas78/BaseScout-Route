@@ -35,8 +35,9 @@ import org.slf4j.LoggerFactory;
 
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.GuiPipeline;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -46,7 +47,7 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.blockentity.BeaconRenderer;
-import net.minecraft.commands.suggestions.SuggestionContext;
+import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.CommonComponents;
@@ -68,7 +69,7 @@ import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelSubmitContext;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.fabricmc.loader.api.FabricLoader;
 
@@ -207,9 +208,9 @@ public class BaseScoutRoute implements ClientModInitializer {
 						.then(ClientCommands.literal("save").then(ClientCommands.argument("name", StringArgumentType.greedyString())
 								.executes(c -> saveAs(c.getSource(), StringArgumentType.getString(c, "name")))))
 						.then(ClientCommands.literal("load").executes(c -> savedList(c.getSource()))
-								.then(ClientCommands.argument("name", StringArgumentType.greedyString()).suggests((c, b) -> SuggestionContext.suggest(SAVED.keySet(), b))
+								.then(ClientCommands.argument("name", StringArgumentType.greedyString()).suggests((c, b) -> SharedSuggestionProvider.suggest(SAVED.keySet(), b))
 										.executes(c -> loadSaved(c.getSource(), StringArgumentType.getString(c, "name")))))
-						.then(ClientCommands.literal("delete").then(ClientCommands.argument("name", StringArgumentType.greedyString()).suggests((c, b) -> SuggestionContext.suggest(SAVED.keySet(), b))
+						.then(ClientCommands.literal("delete").then(ClientCommands.argument("name", StringArgumentType.greedyString()).suggests((c, b) -> SharedSuggestionProvider.suggest(SAVED.keySet(), b))
 								.executes(c -> deleteSaved(c.getSource(), StringArgumentType.getString(c, "name")))))
 						.then(ClientCommands.literal("share").executes(c -> share(c.getSource())))
 						.then(ClientCommands.literal("team")   // the chat's [Accept] / [Decline] on an invite
@@ -238,7 +239,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
 			if (!overlay) seen(message);
 		});
-		LevelRenderEvents.COLLECT_SUBMITS.register(BaseScoutRoute::beam);
+		LevelRenderEvents.BEFORE_TRANSLUCENT_TERRAIN.register(BaseScoutRoute::beam);
 		ClientTickEvents.END_CLIENT_TICK.register(BaseScoutRoute::tick);
 		ClientPlayConnectionEvents.JOIN.register((listener, sender, client) -> {
 			joined(client);
@@ -462,7 +463,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 	}
 
 	private static void ping(Minecraft mc) {
-		mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_PLING, 1.0F, 1.0F));
+		mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_PLING, 1.0F));
 	}
 
 	/** A member's colour, from their name: the same on every screen. */
@@ -980,7 +981,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			if (next >= STOPS.size()) doneAt = System.currentTimeMillis();
 			save();
 			for (String m : SQUAD) send(m, "reached " + me() + " " + s.x() + " " + s.z() + " " + s.name() + " (" + next + "/" + STOPS.size() + ")");
-			if (ding) mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL, 1.0F, 1.0F));
+			if (ding) mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL, 1.0F));
 			MutableComponent msg = Component.literal(tr("✔ Reached ")).withStyle(ChatFormatting.GREEN).append(Component.literal(tr(s.name())).withStyle(ChatFormatting.WHITE));
 			mc.player.sendSystemMessage(next < STOPS.size()
 					? msg.append(Component.literal(tr(". Next: ")).withStyle(ChatFormatting.GRAY)).append(Component.literal(tr(STOPS.get(next).name())).withStyle(ChatFormatting.YELLOW))
@@ -989,14 +990,14 @@ public class BaseScoutRoute implements ClientModInitializer {
 		}
 		if (closeAlert && s != closeSaid && d <= mc.options.getEffectiveRenderDistance() * 16) {   // it just came into the render distance
 			closeSaid = s;
-			mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME, 1.0F, 1.0F));
+			mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME, 1.0F));
 			mc.player.sendSystemMessage(Component.literal(tr("➜ Close: ")).withStyle(ChatFormatting.AQUA).append(Component.literal(tr(s.name())).withStyle(ChatFormatting.WHITE))
 					.append(Component.literal(tr(mark == 0 ? ", look for the beam" : mark == 1 ? ", look for the square" : "")).withStyle(ChatFormatting.GRAY)));
 		}
 	}
 
 	/** Top of the screen (or where /route edit put it): the game's arrow turned towards the stop (as you face), its number, name and distance. */
-	private static void hud(GuiGraphicsExtractor graphics) {
+	private static void hud(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
 		if (System.currentTimeMillis() - editFrame > 250) box(graphics, false);   // while /route edit is open, its window draws the box
 	}
 
@@ -1079,7 +1080,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 
 	/** The next stop's mark, in the box's colour, once its ground is loaded (within the render distance): a beacon's beam
 	 *  where it is (wider far away, to stay visible), or a square on the ground above it. */
-	private static void beam(LevelSubmitContext context) {
+	private static void beam(LevelRenderContext context) {
 		Minecraft mc = Minecraft.getInstance();
 		if (!shown || mark == 2 || mc.player == null || mc.level == null || next >= STOPS.size()) return;
 		double f = inDim(mc) ? 1 : otherScale(mc);
@@ -1150,7 +1151,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		graphics.pose().translate(cx, cy);
 		graphics.pose().rotate(angle - (float) Math.toRadians(45));
 		graphics.pose().scale(0.75f);   // a bit smaller than the item (16 x 16 → 12 x 12)
-		graphics.blit(GuiPipeline.TEXTURED, ARROW, -8, -8, 0.0F, 0.0F, 16, 16, 16, 16);
+		graphics.blit(RenderPipelines.GUI_TEXTURED, ARROW, -8, -8, 0.0F, 0.0F, 16, 16, 16, 16);
 		graphics.pose().popMatrix();
 	}
 
@@ -1208,13 +1209,13 @@ public class BaseScoutRoute implements ClientModInitializer {
 		}
 
 		@Override
-		public void extractBackground(GuiGraphicsExtractor graphics) {
+		public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
 			// nothing: the game stays visible, to see where the box goes
 		}
 
 		@Override
-		public void extractRenderState(GuiGraphicsExtractor graphics) {
-			super.extractRenderState(graphics);
+		public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+			super.extractRenderState(graphics, mouseX, mouseY, delta);
 			int y = this.height / 2 - 30;
 			graphics.centeredText(this.font, tr("Drag the box to move it, a corner or the middle handles to resize it"), this.width / 2, y - 26, 0xFFFFFFFF);
 			graphics.centeredText(this.font, tr("Text colour below · Reset: top, normal size, yellow · Done or Esc"), this.width / 2, y - 14, 0xFFAAAAAA);
@@ -2003,13 +2004,13 @@ public class BaseScoutRoute implements ClientModInitializer {
 		}
 
 		@Override
-		public void extractRenderState(GuiGraphicsExtractor graphics) {
+		public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
 			int x = this.width / 2, cx = x - 66;
 			graphics.fill(x - 222, top - 6, x + 222, top + 232, 0x80000000);   // the panel
 			graphics.fill(cx - 7, top, cx - 6, top + 226, 0xFF555555);   // between the sidebar and the page
 			if (page == 6) chatUnread = false;
 			chatTab.setMessage(Component.literal(chatLabel()));   // a message can come while the window is open
-			super.extractRenderState(graphics);
+			super.extractRenderState(graphics, mouseX, mouseY, delta);
 			graphics.text(this.font, "Base Scout Route", x - 214, top + 2, 0xFFFFFFFF);
 			graphics.text(this.font, tr(new String[] { "Route", "Keys", "Display", "Sounds and tips", "Saved routes", "Team", "Squad chat" }[page]), cx, top + 2, 0xFFFFD85A);
 			if (page == 0 && detail >= 0 && detail < STOPS.size()) {
@@ -2139,8 +2140,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 		}
 
 		@Override
-		public void extractBackground(GuiGraphicsExtractor graphics) {
-			if (Minecraft.getInstance().level == null) super.extractBackground(graphics);   // from the title screen: the usual one
+		public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+			if (Minecraft.getInstance().level == null) super.extractBackground(graphics, mouseX, mouseY, delta);   // from the title screen: the usual one
 			else graphics.fill(0, 0, this.width, this.height, 0x70000000);   // in a world: a shade, no blur
 		}
 
@@ -2207,8 +2208,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 		}
 
 		@Override
-		public void extractRenderState(GuiGraphicsExtractor graphics) {
-			super.extractRenderState(graphics);
+		public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+			super.extractRenderState(graphics, mouseX, mouseY, delta);
 			graphics.centeredText(this.font, tr("Paste the route copied on the site (Ctrl+V), then Enter"), this.width / 2, this.height / 2 - 28, 0xFFFFFFFF);
 			if (error != null) graphics.centeredText(this.font, error, this.width / 2, this.height / 2 + 46, 0xFFFF5555);
 		}
