@@ -33,7 +33,6 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -69,7 +68,7 @@ import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelSubmitContext;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.fabricmc.loader.api.FabricLoader;
 
@@ -234,7 +233,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
 			if (!overlay) seen(message);
 		});
-		LevelRenderEvents.BEFORE_TRANSLUCENT_TERRAIN.register(BaseScoutRoute::beam);
+		LevelRenderEvents.COLLECT_SUBMITS.register(BaseScoutRoute::beam);
 		ClientTickEvents.END_CLIENT_TICK.register(BaseScoutRoute::tick);
 		ClientPlayConnectionEvents.JOIN.register((listener, sender, client) -> {
 			joined(client);
@@ -462,7 +461,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 	}
 
 	private static void ping(Minecraft mc) {
-		mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_PLING, 1.0F));
+		mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_PLING, 1.0F, 1.0F));
 	}
 
 	/** A member's colour, from their name: the same on every screen. */
@@ -980,7 +979,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			if (next >= STOPS.size()) doneAt = System.currentTimeMillis();
 			save();
 			for (String m : SQUAD) send(m, "reached " + me() + " " + s.x() + " " + s.z() + " " + s.name() + " (" + next + "/" + STOPS.size() + ")");
-			if (ding) mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL, 1.0F));
+			if (ding) mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL, 1.0F, 1.0F));
 			MutableComponent msg = Component.literal("✔ Reached ").withStyle(ChatFormatting.GREEN).append(Component.literal(s.name()).withStyle(ChatFormatting.WHITE));
 			mc.player.sendSystemMessage(next < STOPS.size()
 					? msg.append(Component.literal(". Next: ").withStyle(ChatFormatting.GRAY)).append(Component.literal(STOPS.get(next).name()).withStyle(ChatFormatting.YELLOW))
@@ -989,14 +988,14 @@ public class BaseScoutRoute implements ClientModInitializer {
 		}
 		if (closeAlert && s != closeSaid && d <= mc.options.getEffectiveRenderDistance() * 16) {   // it just came into the render distance
 			closeSaid = s;
-			mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME, 1.0F));
+			mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME, 1.0F, 1.0F));
 			mc.player.sendSystemMessage(Component.literal("➜ Close: ").withStyle(ChatFormatting.AQUA).append(Component.literal(s.name()).withStyle(ChatFormatting.WHITE))
 					.append(Component.literal(mark == 0 ? ", look for the beam" : mark == 1 ? ", look for the square" : "").withStyle(ChatFormatting.GRAY)));
 		}
 	}
 
 	/** Top of the screen (or where /route edit put it): the game's arrow turned towards the stop (as you face), its number, name and distance. */
-	private static void hud(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
+	private static void hud(GuiGraphicsExtractor graphics) {
 		if (System.currentTimeMillis() - editFrame > 250) box(graphics, false);   // while /route edit is open, its window draws the box
 	}
 
@@ -1079,7 +1078,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 
 	/** The next stop's mark, in the box's colour, once its ground is loaded (within the render distance): a beacon's beam
 	 *  where it is (wider far away, to stay visible), or a square on the ground above it. */
-	private static void beam(LevelRenderContext context) {
+	private static void beam(LevelSubmitContext context) {
 		Minecraft mc = Minecraft.getInstance();
 		if (!shown || mark == 2 || mc.player == null || mc.level == null || next >= STOPS.size()) return;
 		double f = inDim(mc) ? 1 : otherScale(mc);

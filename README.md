@@ -72,7 +72,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.4.1). Eve
 
 | Version | Changes |
 |---|---|
-| 1.30.0 | **Minecraft 26.4 and 26.4.1** (Fabric Loader 0.20.1 or newer, Fabric API for 26.4; Mod Menu 22 for its config button). Nothing else changes. For Minecraft 26.3, keep version 1.29.0 |
+| 1.30.1 | **Minecraft 26.4 and 26.4.1** (Fabric Loader 0.20.1 or newer, Fabric API for 26.4; Mod Menu 22 for its config button). Nothing else changes. For Minecraft 26.3, keep version 1.29.0 |
 | 1.29.0 | `/route edit`: the box snaps to the middle of the screen as you drag it, with a line that turns green, so you can move it lower and keep it centred. `/route gui` is a little taller, with a space above **Clear route** |
 | 1.28.0 | **Arrival distance**: drag the bar on the Display page of `/route gui` to choose how close counts as reaching a stop (5 to 50 blocks, 10 as before). Team: **Auto-share route** can be set before you invite anyone |
 | 1.27.0 | `/route gui` updates while it is open. **Squad chat**: the whole page, the last 100 messages, scroll with the mouse wheel; 3 messages in 3 seconds means a 5-second wait. **Route** page: click a stop for its details. A chat line tells you when a newer version is on Modrinth (**Update check** in Sounds and tips turns it off) |
