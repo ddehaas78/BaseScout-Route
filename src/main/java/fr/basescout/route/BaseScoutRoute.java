@@ -1295,8 +1295,9 @@ public class BaseScoutRoute implements ClientModInitializer {
 		}
 		if (plate != 0) g.fill(5 + off, 5, 23 + off, 23, plate);   // a dark square for the black and white picture on a light card
 		g.blit(RenderPipelines.GUI_TEXTURED, LOGO, 6 + off, 6, 0.0F, 0.0F, 16, 16, 16, 16);
-		g.text(mc.font, shown, 28 + off, 4, nameCol);
-		for (int i = 0; i < lines.size(); i++) g.text(mc.font, lines.get(i), 28 + off, 15 + 10 * i, textCol);
+		boolean shadow = noticeStyle != 3 && noticeStyle != 4;   // no shadow under dark text on a light card
+		g.text(mc.font, shown, 28 + off, 4, nameCol, shadow);
+		for (int i = 0; i < lines.size(); i++) g.text(mc.font, lines.get(i), 28 + off, 15 + 10 * i, textCol, shadow);
 		g.pose().popMatrix();
 	}
 
