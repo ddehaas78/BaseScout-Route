@@ -74,6 +74,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
+| 1.29.6 | Squad message cards: no shadow under the text on the light designs (Parchment and Recipe toast), so it is sharper |
 | 1.29.5 | **Squad message cards**: 6 designs to pick in `/route edit` (the **Design** button): Tooltip, Dark, Colour bar (the player's colour down the left), Parchment (the map's paper), Recipe toast and Terminal. Stone is gone; your design goes back to Tooltip once, pick it again |
 | 1.29.4 | Team: each friend in your list has a **Share** button too, to send them your route (they get **Load it** on their Team page). A friend receives it only if you are in their friends too. Everyone should update |
 | 1.29.3 | `/route gui` is tidier: **Keys** has columns (Action, Key, Clear, Try) and a **Window** part; **Display** has **Stops**, **Box shows** and **Box**; **Sounds and tips** has **Alerts**, **Squad** and **Other**. What each button does no longer takes room on the page: rest the mouse on it for half a second. The squad message card no longer says "Squad chat". The squad chat is emptied when you leave your squad (or are removed) and when you leave the server. **Share** (the command and the button of a saved route) now sends the route to your squad by private message instead of the public chat, and each squad member has their own **Share** button on the Team page. New: **Message sound** turns off the pling of a squad message (invites and routes keep theirs) |
