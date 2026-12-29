@@ -41,6 +41,7 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -127,6 +128,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static float hudX = -1, hudY = -1;   // where the box is: its middle across and its top, as parts of the screen (-1: top middle)
 	private static float hudScale = 1;   // the box's size (0.5 to 3)
 	private static int hudColor = 0xFFFF55;   // its text's colour (yellow)
+	private static boolean msgSound = true;   // the pling for a squad message
 	private static boolean notice = true;   // a card in the screen's corner for each squad message
 	private static int noticeStyle = 0;   // 0 dark tooltip, 1 stone, 2 clear dark
 	private static float noticeX = -1, noticeY = -1;   // the cards' bottom right corner, as parts of the screen (-1: the corner of the screen)
@@ -144,7 +146,6 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static String world = null;   // the server or world played now (its key in WORLDS)
 	private static final Pattern SHARED = Pattern.compile("/route paste (B2[one]:[0-9a-z,;_\\-]+|BSR1:[A-Za-z0-9+/=]+)");
 	private static final List<String> INCOMING = new ArrayList<>();   // route codes seen in the chat: a link to click goes under them
-	private static String lastShared = null;
 	/** A key and the Ctrl / Shift / Alt held with it; name: how the key is written (from the game, when it was picked). */
 	record Combo(int key, boolean ctrl, boolean shift, boolean alt, String name) {
 		String text() {
@@ -254,6 +255,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			checkUpdate();
 		});
 		ClientPlayConnectionEvents.DISCONNECT.register((listener, client) -> {
+			clearChat();
 			if (SQUAD.isEmpty()) return;
 			stamp();
 			save();
@@ -527,10 +529,19 @@ public class BaseScoutRoute implements ClientModInitializer {
 		if (INVITES.remove(from)) send(from, "decline " + me());
 	}
 
+	/** The squad chat is forgotten when we leave the squad (or are removed from it) or the server. */
+	private static void clearChat() {
+		CHAT.clear();
+		NOTICES.clear();
+		chatTotal++;   // the window wraps it again
+		chatUnread = false;
+	}
+
 	static void leave() {
 		for (String m : SQUAD) send(m, "leave " + me());
 		SQUAD.clear();
 		leader = null;
+		clearChat();
 		forget();
 		save();
 	}
@@ -630,7 +641,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 						while (NOTICES.size() > 3) NOTICES.remove(0);
 					}
 					chatUnread = true;
-					ping(mc);
+					if (msgSound) ping(mc);
 				}
 			}
 			case "rejoin" -> {   // back after logging off: only someone who was in the squad
@@ -689,6 +700,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 					if (rest.equalsIgnoreCase(me())) {
 						SQUAD.clear();
 						leader = null;
+						clearChat();
 						forget();
 						tell(mc, trf("%s removed you from the squad", from));
 					} else if (SQUAD.remove(rest)) tell(mc, trf("%s removed %s from the squad", from, rest));
@@ -733,21 +745,32 @@ public class BaseScoutRoute implements ClientModInitializer {
 
 	private static int share(FabricClientCommandSource src) {
 		if (STOPS.isEmpty()) return none(src);
-		if (!shareRoute(routeJson())) {
-			src.sendError(Component.literal(tr("This route is too long for the chat (256 characters). Share the site's link instead, or a shorter route.")));
+		int n = shareTo(routeJson(), routeName, null);
+		if (n < 0) {
+			src.sendError(Component.literal(shareError(n)));
 			return 0;
 		}
+		src.sendFeedback(Component.literal(trf(n == 1 ? "Sent to %d member" : "Sent to %d members", n)));
 		return 1;
 	}
 
-	/** Sends a kept route (the route now, or a saved one) to the chat with its code; false when too long for the chat. */
-	private static boolean shareRoute(JsonObject r) {
-		String c = routeCode(r);
-		String msg = "Base Scout route: /route paste " + c;
-		if (msg.length() > 256 || Minecraft.getInstance().getConnection() == null) return false;
-		lastShared = c;
-		Minecraft.getInstance().getConnection().sendChat(msg);
-		return true;
+	private static String shareError(int n) {
+		return n == -2 ? tr("No squad now: invite a friend on the Team page.") : tr("This route is too long for /msg");
+	}
+
+	/** Sends a route (the route now, or a saved one) with its name, by /msg, to everyone in the squad or to one member (only): how many, -1 too long for /msg, -2 nobody to send to. Nothing goes in the public chat. */
+	private static int shareTo(JsonObject r, String nm, String only) {
+		List<String> to = new ArrayList<>(), what = new ArrayList<>();
+		for (String m : SQUAD) if (only == null || m.equals(only)) to.add(m);
+		if (to.isEmpty()) return -2;
+		String c = "route " + me() + " " + routeCode(r), with = nm == null ? "" : " " + nm;
+		for (String m : to) {
+			String w = ("msg " + m + " BSR! " + c + with).length() <= 256 ? c + with : c;   // the name, when it fits
+			if (("msg " + m + " BSR! " + w).length() > 256) return -1;
+			what.add(w);
+		}
+		for (int i = 0; i < to.size(); i++) send(to.get(i), what.get(i));
+		return to.size();
 	}
 
 	/** A kept route's code (one made again from its stops for a route kept from before 1.9.0). */
@@ -863,7 +886,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 	/** A chat message with a route in it: a link to load it goes under it (on the next tick, once the message is shown). */
 	private static void seen(Component message) {
 		Matcher m = SHARED.matcher(message.getString());
-		if (m.find() && !m.group(1).equals(lastShared) && !m.group(1).equals(code)) INCOMING.add(m.group(1));
+		if (m.find() && !m.group(1).equals(code)) INCOMING.add(m.group(1));
 	}
 
 	private static int none(FabricClientCommandSource src) {
@@ -1224,8 +1247,6 @@ public class BaseScoutRoute implements ClientModInitializer {
 		}
 		g.blit(RenderPipelines.GUI_TEXTURED, LOGO, 6, 6, 0.0F, 0.0F, 16, 16, 16, 16);
 		g.text(mc.font, who, 28, 4, colorOf(who));
-		String label = tr("Squad chat");
-		if (28 + mc.font.width(who) + 8 + mc.font.width(label) <= w - 6) g.text(mc.font, label, w - 6 - mc.font.width(label), 4, 0xFFAAAAAA);
 		for (int i = 0; i < lines.size(); i++) g.text(mc.font, lines.get(i), 28, 15 + 10 * i, 0xFFFFFFFF);
 		g.pose().popMatrix();
 	}
@@ -1557,6 +1578,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 					reopen();
 				}).pos(sx, top + 16 + t * 22).size(130, 20).build());
 				tab.active = page != t;   // the open one
+				if (t == 5) tab.setTooltip(tip("Your squad sees when you reach a stop (by /msg)."));
+				if (t == 6) tab.setTooltip(tip("Your squad's messages (by /msg)."));
 				if (t == 5) teamTab = tab;
 				if (t == 6) chatTab = tab;
 			}
@@ -1582,7 +1605,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 					sure = null;
 				} else sure = "\u0000clear";
 				reopen();
-			}).pos(sx, top + 182).size(130, 20).build());   // a gap under the pages
+			}).pos(sx, top + 182).size(130, 20).tooltip(tip("Forgets the route you have (click twice).")).build());   // a gap under the pages
 			wipe.active = !STOPS.isEmpty();
 			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).pos(sx, top + 206).size(130, 20).build());
 			page = Math.max(0, Math.min(6, page));
@@ -1594,6 +1617,17 @@ public class BaseScoutRoute implements ClientModInitializer {
 			else if (page == 4) routesPage(cx);
 			else if (page == 5) teamPage(cx);
 			else chatPage(cx);
+		}
+
+		private static Tooltip tip(String en) {   // what a button does, shown when the mouse rests on it
+			return Tooltip.create(Component.literal(tr(en)));
+		}
+
+		/** A gold title with a line to the end of its column. */
+		private void heading(GuiGraphicsExtractor g, String en, int x, int y, int w) {
+			String h = tr(en);
+			g.text(this.font, h, x, y, 0xFFFFD85A);
+			g.fill(x + this.font.width(h) + 6, y + 4, x + w, y + 5, 0xFF555555);
 		}
 
 		private static String teamLabel() {
@@ -1692,7 +1726,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		private void drawChat(GuiGraphicsExtractor graphics, int cx) {
 			wrapChat();
 			chatScroll = Math.min(chatScroll, Math.max(0, chatLines.size() - 16));
-			graphics.text(this.font, SQUAD.isEmpty() ? tr("No squad now: invite a friend on the Team page.") : chatScroll > 0 ? tr("Older messages: wheel down for the newest.") : tr("Your squad's messages (by /msg)."), cx, top + 18, 0xFFAAAAAA);
+			graphics.text(this.font, SQUAD.isEmpty() ? tr("No squad now: invite a friend on the Team page.") : chatScroll > 0 ? tr("Older messages: wheel down for the newest.") : "", cx, top + 18, 0xFFAAAAAA);
 			for (int i = chatLines.size() - 1 - chatScroll, y = top + 194; i >= 0 && y >= top + 30; i--, y -= 10) {
 				String line = chatLines.get(i)[0], who = chatLines.get(i)[1];
 				if (who != null && line.startsWith(who)) {
@@ -1779,7 +1813,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 					friend = "";
 				}
 				reopen();
-			}).pos(cx + 176, top + 34).size(104, 20).build());
+			}).pos(cx + 176, top + 34).size(104, 20).tooltip(tip("Adds a friend who has the mod, so you can invite them.")).build());
 			List<String[]> rows = teamRows();
 			int pages = Math.max(1, (rows.size() + 4) / 5);
 			teamPage = Math.max(0, Math.min(teamPage, pages - 1));
@@ -1792,75 +1826,82 @@ public class BaseScoutRoute implements ClientModInitializer {
 						loadFrom(n);
 						status = trf("Loaded %s's route", n);
 						reopen();
-					}).pos(cx + 176, ry).size(50, 20).build());
+					}).pos(cx + 176, ry).size(50, 20).tooltip(tip("Loads the route they sent you.")).build());
 					this.addRenderableWidget(Button.builder(Component.literal(tr("Ignore")), b -> {
 						ROUTES_IN.remove(n);
 						reopen();
-					}).pos(cx + 228, ry).size(52, 20).build());
+					}).pos(cx + 228, ry).size(52, 20).tooltip(tip("Drops the route they sent you.")).build());
 				} else if (r[0].equals("invite")) {
 					this.addRenderableWidget(Button.builder(Component.literal(tr("Accept")), b -> {
 						accept(n);
 						status = trf("You joined %s's squad", n);
 						reopen();
-					}).pos(cx + 142, ry).size(44, 20).build());
+					}).pos(cx + 142, ry).size(44, 20).tooltip(tip("Joins their squad.")).build());
 					this.addRenderableWidget(Button.builder(Component.literal(tr("Decline")), b -> {
 						decline(n);
 						status = "";
 						reopen();
-					}).pos(cx + 188, ry).size(50, 20).build());
+					}).pos(cx + 188, ry).size(50, 20).tooltip(tip("Says no to the invite.")).build());
 					this.addRenderableWidget(Button.builder(Component.literal(tr("Block")), b -> {
 						block(n);
 						status = trf("Blocked %s", n);
 						reopen();
-					}).pos(cx + 240, ry).size(40, 20).build());
+					}).pos(cx + 240, ry).size(40, 20).tooltip(tip("Ignores this player's invites, routes and messages.")).build());
 				} else if (r[0].equals("blocked")) {
 					this.addRenderableWidget(Button.builder(Component.literal(tr("Unblock")), b -> {
 						BLOCKED.remove(n);
 						save();
 						status = trf("Unblocked %s", n);
 						reopen();
-					}).pos(cx + 216, ry).size(64, 20).build());
+					}).pos(cx + 216, ry).size(64, 20).tooltip(tip("Lets this player's invites, routes and messages through again.")).build());
 				} else if (r[0].equals("squad") && (SQUAD.isEmpty() || me().equals(leader))) {
 					this.addRenderableWidget(Button.builder(Component.literal(tr("Auto-share route:") + " " + (autoShare ? "ON" : "OFF")), b -> {
 						autoShare = !autoShare;
 						save();
 						reopen();
-					}).pos(cx + 152, ry).size(128, 20).build());
-				} else if (r[0].equals("member") && in && me().equals(leader)) {
-					this.addRenderableWidget(Button.builder(Component.literal(("\u0001" + n).equals(sure) ? tr("Sure?") : tr("Kick")), b -> {   // clicked twice
+					}).pos(cx + 152, ry).size(128, 20).tooltip(tip("The leader's route goes by itself to everyone who joins the squad.")).build());
+				} else if (r[0].equals("member") && in) {
+					boolean lead = me().equals(leader);
+					Button share = this.addRenderableWidget(Button.builder(Component.literal(tr("Share")), b -> {   // the route now, to this member only
+						int sn = shareTo(routeJson(), routeName, n);
+						status = sn < 0 ? shareError(sn) : trf("Sent to %s", n);
+						reopen();
+					}).pos(lead ? cx + 188 : cx + 232, ry).size(46, 20).tooltip(tip("Sends the route you have to this player only, by private message.")).build());
+					share.active = !STOPS.isEmpty();
+					if (lead) this.addRenderableWidget(Button.builder(Component.literal(("\u0001" + n).equals(sure) ? tr("Sure?") : tr("Kick")), b -> {   // clicked twice
 						if (("\u0001" + n).equals(sure)) {
 							kick(n);
 							status = trf("Removed %s from the squad", n);
 							sure = null;
 						} else sure = "\u0001" + n;
 						reopen();
-					}).pos(cx + 238, ry).size(42, 20).build());
+					}).pos(cx + 238, ry).size(42, 20).tooltip(tip("Removes this member from the squad (click twice).")).build());
 				} else if (r[0].equals("friend")) {
 					Button inv = this.addRenderableWidget(Button.builder(Component.literal(tr("Invite")), b -> {
 						invite(n);
 						status = trf("Invite sent to %s", n);
 						reopen();
-					}).pos(cx + 176, ry).size(50, 20).build());
+					}).pos(cx + 176, ry).size(50, 20).tooltip(tip("Invites this friend to your squad.")).build());
 					inv.active = in && !SQUAD.contains(n) && !INVITED.contains(n);
 					this.addRenderableWidget(Button.builder(Component.literal(tr("Remove")), b -> {
 						FRIENDS.remove(n);
 						save();
 						status = trf("Removed %s", n);
 						reopen();
-					}).pos(cx + 228, ry).size(52, 20).build());
+					}).pos(cx + 228, ry).size(52, 20).tooltip(tip("Takes this friend off your list.")).build());
 				}
 			}
 			Button out = this.addRenderableWidget(Button.builder(Component.literal(tr("Leave squad")), b -> {
 				leave();
 				status = tr("You left the squad");
 				reopen();
-			}).pos(cx, top + 206).size(100, 20).build());
+			}).pos(cx, top + 206).size(100, 20).tooltip(tip("Leaves the squad you are in.")).build());
 			out.active = in && !SQUAD.isEmpty();
 			Button give = this.addRenderableWidget(Button.builder(Component.literal(tr("Send route to squad")), b -> {
 				int n = routeToSquad();
 				status = n < 0 ? tr("This route is too long for /msg") : n == 0 ? tr("Everyone in the squad has it") : trf(n == 1 ? "Sent to %d member" : "Sent to %d members", n);
 				reopen();
-			}).pos(cx + 104, top + 206).size(120, 20).build());
+			}).pos(cx + 104, top + 206).size(120, 20).tooltip(tip("Sends the route you have, with its name, to the members who don't have it yet.")).build());
 			give.active = in && !SQUAD.isEmpty() && !STOPS.isEmpty();
 			if (pages > 1) for (int d = -1; d <= 1; d += 2) {
 				int by = d;
@@ -1906,12 +1947,12 @@ public class BaseScoutRoute implements ClientModInitializer {
 					shown = true;
 					save();
 					reopen();
-				}).pos(cx + 64, top + 206).size(60, 20).build());
+				}).pos(cx + 64, top + 206).size(60, 20).tooltip(tip("Makes this stop the next one.")).build());
 				go.active = detail != next;
 				return;
 			}
 			this.addRenderableWidget(Button.builder(Component.literal(tr("Paste a route")), b -> Minecraft.getInstance().gui.setScreen(new PasteScreen()))
-					.pos(cx, top + 206).size(90, 20).build());
+					.pos(cx, top + 206).size(90, 20).tooltip(tip("Opens a box to paste a route code of any length.")).build());
 			Button wipeMarks = this.addRenderableWidget(Button.builder(Component.literal("\u0002marks".equals(sure) ? tr("Sure?") : tr("Clear marks")), b -> {   // this route's (clicked twice)
 				if ("\u0002marks".equals(sure)) {
 					SQUAD_DONE.remove(myHave());
@@ -1919,7 +1960,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 					sure = null;
 				} else sure = "\u0002marks";
 				reopen();
-			}).pos(cx + 94, top + 206).size(78, 20).build());
+			}).pos(cx + 94, top + 206).size(78, 20).tooltip(tip("Removes the ✔ marks of this route (click twice).")).build());
 			wipeMarks.active = SQUAD_DONE.containsKey(myHave());
 			int pages = Math.max(1, (STOPS.size() + 3) / 4);
 			stopPage = Math.max(0, Math.min(stopPage, pages - 1));
@@ -1974,31 +2015,31 @@ public class BaseScoutRoute implements ClientModInitializer {
 		/** The keys, and a button doing each one's action. */
 		private void keysPage(int cx) {
 			for (int i = 0; i < 3; i++) {
-				int a = i, y = top + 40 + i * 24;
+				int a = i, y = top + 36 + i * 24;
 				buttons[i] = this.addRenderableWidget(Button.builder(label(i), b -> {
 					waiting = a;
 					refresh();
-				}).pos(cx + 106, y).size(90, 20).build());
+				}).pos(cx + 106, y).size(90, 20).tooltip(tip("Click, then press a key or a combo (Esc: cancel).")).build());
 				this.addRenderableWidget(Button.builder(Component.literal(tr("Clear")), b -> {
 					COMBOS[a] = null;
 					waiting = -1;
 					save();
 					refresh();
-				}).pos(cx + 198, y).size(40, 20).build());
+				}).pos(cx + 198, y).size(40, 20).tooltip(tip("Takes the key off.")).build());
 				this.addRenderableWidget(Button.builder(Component.literal(doText(i)), b -> {
 					act(a);
 					b.setMessage(Component.literal(doText(a)));
-				}).pos(cx + 240, y).size(40, 20).build());
+				}).pos(cx + 240, y).size(40, 20).tooltip(tip("Does it now, without the key.")).build());
 			}
 			buttons[3] = this.addRenderableWidget(Button.builder(label(3), b -> {   // the key of Options > Controls that opens this window: the same one
 				waiting = 3;
 				refresh();
-			}).pos(cx + 106, top + 112).size(90, 20).build());
+			}).pos(cx + 106, top + 122).size(90, 20).tooltip(tip("One key, the same as in Options > Controls (change one, both change).")).build());
 			this.addRenderableWidget(Button.builder(Component.literal(tr("Clear")), b -> {
 				guiKey(InputConstants.UNKNOWN);
 				waiting = -1;
 				refresh();
-			}).pos(cx + 198, top + 112).size(40, 20).build());
+			}).pos(cx + 198, top + 122).size(40, 20).tooltip(tip("Takes the key off.")).build());
 		}
 
 		/** Sets the Controls key that opens this window (one key, no combo). */
@@ -2010,6 +2051,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 
 		/** The stop's mark, what the box shows, and the box's editor. */
 		private void displayPage(int cx) {
+			String[] dtips = { "What marks the next stop in the world: a beam, a square on the ground, or nothing.", "Shows the stop's number in the box.", "Shows the stop's name in the box.", "Shows how far the stop is, in the box.", "Shows the stop's height (Y) in the box, for the stops that have one." };
 			for (int i = 0; i < 5; i++) {
 				int t = i;
 				this.addRenderableWidget(Button.builder(toggleText(i), b -> {
@@ -2017,14 +2059,15 @@ public class BaseScoutRoute implements ClientModInitializer {
 					else SHOW[t - 1] = !SHOW[t - 1];
 					b.setMessage(toggleText(t));
 					save();
-				}).pos(cx, top + 28 + i * 24).size(150, 20).build());
+				}).pos(i == 0 ? cx : cx + ((i - 1) % 2) * 144, i == 0 ? top + 28 : top + 74 + ((i - 1) / 2) * 24).size(136, 20).tooltip(tip(dtips[i])).build());
 			}
 			Button box = this.addRenderableWidget(Button.builder(Component.literal(tr("Edit the box")), b -> Minecraft.getInstance().gui.setScreen(new MoveScreen(this)))
-					.pos(cx, top + 160).size(150, 20).build());
+					.pos(cx, top + 144).size(136, 20).tooltip(tip("Moves, resizes and recolours the box, and places the squad message card. Only in a world.")).build());
 			box.active = Minecraft.getInstance().player != null;   // the box shows only in a world
-			this.addRenderableWidget(new AbstractSliderButton(cx, top + 188, 150, 20, Component.empty(), (arrive - 5) / 45.0) {   // how close counts as there
+			this.addRenderableWidget(new AbstractSliderButton(cx + 144, top + 28, 136, 20, Component.empty(), (arrive - 5) / 45.0) {   // how close counts as there
 				{
 					updateMessage();
+					setTooltip(tip("How close counts as reaching a stop (5 to 50 blocks)."));
 				}
 
 				@Override
@@ -2042,30 +2085,32 @@ public class BaseScoutRoute implements ClientModInitializer {
 			});
 		}
 
-		/** The bell, the close alert, the Nether tip. */
+		/** Sounds and tips: two columns, Alerts and Squad, then Other; what each does shows when the mouse rests on it. */
 		private void soundsPage(int cx) {
-			for (int i = 5; i < 10; i++) {
-				int t = i;
-				this.addRenderableWidget(Button.builder(toggleText(i), b -> {
-					if (t == 5) ding = !ding;
-					else if (t == 6) closeAlert = !closeAlert;
-					else if (t == 7) netherTip = !netherTip;
-					else if (t == 8) squadRoutes = !squadRoutes;
-					else squadMarks = !squadMarks;
-					b.setMessage(toggleText(t));
-					save();
-				}).pos(cx, top + 28 + (i - 5) * 24).size(150, 20).build());
-			}
-			this.addRenderableWidget(Button.builder(toggleText(10), b -> {
-				updateCheck = !updateCheck;
-				b.setMessage(toggleText(10));
+			int[] left = { 5, 6, 7 }, right = { 8, 9, 11, 12 };
+			for (int k = 0; k < left.length; k++) toggle(left[k], cx, top + 28 + k * 24);
+			for (int k = 0; k < right.length; k++) toggle(right[k], cx + 144, top + 28 + k * 24);
+			toggle(10, cx, top + 118);
+		}
+
+		private void toggle(int i, int x, int y) {
+			Button b = Button.builder(toggleText(i), btn -> {
+				if (i == 5) ding = !ding;
+				else if (i == 6) closeAlert = !closeAlert;
+				else if (i == 7) netherTip = !netherTip;
+				else if (i == 8) squadRoutes = !squadRoutes;
+				else if (i == 9) squadMarks = !squadMarks;
+				else if (i == 10) updateCheck = !updateCheck;
+				else if (i == 11) notice = !notice;
+				else msgSound = !msgSound;
+				btn.setMessage(toggleText(i));
 				save();
-			}).pos(cx + 154, top + 28).size(126, 20).build());
-			this.addRenderableWidget(Button.builder(noticeToggle(), b -> {
-				notice = !notice;
-				b.setMessage(noticeToggle());
-				save();
-			}).pos(cx + 154, top + 80).size(126, 20).build());
+			}).pos(x, y).size(136, 20).build();
+			String tip = new String[] { "A bell when you reach a stop.", "A message when the stop comes in sight.", "Far from the stop: shows the way through the Nether, which is 8 times shorter.",
+					"Shows the routes your squad sends you on the Team page.", "Shows who in your squad reached each stop (Route page).", "Asks Modrinth, once per game, if a newer version is out.",
+					"A small card in the screen's corner for each squad message. Place it with Edit the box.", "A pling when a squad message arrives." }[i <= 9 ? i - 5 : i == 10 ? 5 : i == 11 ? 6 : 7];
+			b.setTooltip(Tooltip.create(Component.literal(tr(tip))));
+			this.addRenderableWidget(b);
 		}
 
 		/** Saving the route under a name, and the saved ones (5 a page): Load, Delete (clicked twice). */
@@ -2087,7 +2132,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 				}
 				sure = null;
 				reopen();
-			}).pos(cx + 176, top + 40).size(104, 20).build());
+			}).pos(cx + 176, top + 40).size(104, 20).tooltip(tip("Keeps the route you have under this name, with where you are in it.")).build());
 			keep.active = !STOPS.isEmpty();
 			List<String> names = new ArrayList<>(SAVED.keySet());
 			int pages = Math.max(1, (names.size() + 4) / 5);
@@ -2103,13 +2148,14 @@ public class BaseScoutRoute implements ClientModInitializer {
 					status = trf("Loaded \"%s\"", n);
 					sure = null;
 					reopen();
-				}).pos(cx + 92, ry).size(44, 20).build());
+				}).pos(cx + 92, ry).size(44, 20).tooltip(tip("Loads this saved route.")).build());
 				Button send = this.addRenderableWidget(Button.builder(Component.literal(tr("Share")), b -> {
-					status = shareRoute(SAVED.get(n)) ? tr("Shared in the chat") : tr("Too long for the chat");
+					int sn = shareTo(SAVED.get(n), n, null);
+					status = sn < 0 ? shareError(sn) : trf(sn == 1 ? "Sent to %d member" : "Sent to %d members", sn);
 					sure = null;
 					reopen();
-				}).pos(cx + 138, ry).size(44, 20).build());
-				send.active = Minecraft.getInstance().getConnection() != null;
+				}).pos(cx + 138, ry).size(44, 20).tooltip(tip("Sends this route to everyone in your squad, by private message.")).build());
+				send.active = Minecraft.getInstance().getConnection() != null && !SQUAD.isEmpty();
 				if (n.equals(renaming)) {   // its name, in a box to change (Enter or OK: done, Esc: cancel)
 					EditBox nb = new EditBox(this.font, cx, ry, 88, 20, Component.literal(tr("New name")));
 					nb.setMaxLength(64);
@@ -2126,7 +2172,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 					}
 					sure = null;
 					reopen();
-				}).pos(cx + 184, ry).size(48, 20).build());
+				}).pos(cx + 184, ry).size(48, 20).tooltip(tip("Changes this route's name.")).build());
 				this.addRenderableWidget(Button.builder(Component.literal(n.equals(sure) ? tr("Sure?") : tr("Delete")), b -> {
 					if (n.equals(sure)) {
 						SAVED.remove(n);
@@ -2135,7 +2181,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 						sure = null;
 					} else sure = n;
 					reopen();
-				}).pos(cx + 234, ry).size(46, 20).build());
+				}).pos(cx + 234, ry).size(46, 20).tooltip(tip("Deletes this saved route (click twice).")).build());
 			}
 			if (pages > 1) for (int d = -1; d <= 1; d += 2) {
 				int by = d;
@@ -2182,6 +2228,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 		}
 
 		private static Component toggleText(int i) {
+			if (i == 11) return noticeToggle();
+			if (i == 12) return Component.literal(tr("Message sound") + colon()).append(Component.literal(msgSound ? "ON" : "OFF").withStyle(msgSound ? ChatFormatting.GREEN : ChatFormatting.RED));
 			if (i == 10) return Component.literal(tr("Update check: ")).append(Component.literal(updateCheck ? "ON" : "OFF").withStyle(updateCheck ? ChatFormatting.GREEN : ChatFormatting.RED));
 			if (i == 0) return Component.literal(tr("Mark: ") + tr(new String[] { "Beam", "Square", "None" }[mark]));
 			boolean on = i >= 5 ? (i == 5 ? ding : i == 6 ? closeAlert : i == 7 ? netherTip : i == 8 ? squadRoutes : squadMarks) : SHOW[i - 1];
@@ -2256,23 +2304,23 @@ public class BaseScoutRoute implements ClientModInitializer {
 				int pages = Math.max(1, (STOPS.size() + 3) / 4);
 				if (pages > 1) graphics.centeredText(this.font, (stopPage + 1) + "/" + pages, cx + 228, top + 212, 0xFFAAAAAA);
 			} else if (page == 1) {
-				graphics.text(this.font, tr("Click one, then press a key or a combo"), cx, top + 18, 0xFFAAAAAA);
-				for (int i = 0; i < 4; i++) graphics.text(this.font, tr(new String[] { "Next stop", "Stop before", "Show / hide", "Open this window" }[i]), cx, top + 46 + i * 24, 0xFFFFFFFF);
-				graphics.text(this.font, tr("Open this window: one key, the same as in"), cx, top + 142, 0xFFAAAAAA);
-				graphics.text(this.font, tr("Options > Controls (change one, both change)."), cx, top + 154, 0xFFAAAAAA);
-				graphics.text(this.font, tr("(Esc: cancel)"), cx, top + 172, 0xFFAAAAAA);
+				for (int k = 0; k < 4; k++) {   // the columns' titles (Action, Key, Clear, Try)
+					String h = tr(new String[] { "Action", "Key", "Clear", "Try" }[k]);
+					graphics.text(this.font, h, new int[] { cx, cx + 151 - this.font.width(h) / 2, cx + 218 - this.font.width(h) / 2, cx + 260 - this.font.width(h) / 2 }[k], top + 20, 0xFFAAAAAA);
+				}
+				for (int i = 0; i < 3; i++) graphics.text(this.font, tr(new String[] { "Next stop", "Stop before", "Show / hide" }[i]), cx, top + 42 + i * 24, 0xFFFFFFFF);
+				heading(graphics, "Window", cx, top + 108, 280);
+				graphics.text(this.font, tr("Open this window"), cx, top + 128, 0xFFFFFFFF);
 			} else if (page == 2) {
-				graphics.text(this.font, tr("The stop's mark, then the box:"), cx, top + 16, 0xFFAAAAAA);
+				heading(graphics, "Stops", cx, top + 16, 280);
+				heading(graphics, "Box shows", cx, top + 62, 280);
+				heading(graphics, "Box", cx, top + 132, 280);
 			} else if (page == 3) {
-				graphics.text(this.font, tr("Looks on Modrinth"), cx + 154, top + 52, 0xFFAAAAAA);
-				graphics.text(this.font, tr("for a new version."), cx + 154, top + 64, 0xFFAAAAAA);
-				graphics.text(this.font, tr("Ding: a bell on reaching a stop."), cx, top + 152, 0xFFAAAAAA);
-				graphics.text(this.font, tr("Close alert: when the stop comes in sight."), cx, top + 164, 0xFFAAAAAA);
-				graphics.text(this.font, tr("Nether tip: far away, the Nether's way."), cx, top + 176, 0xFFAAAAAA);
-				graphics.text(this.font, tr("Squad routes: the routes your squad sends you."), cx, top + 188, 0xFFAAAAAA);
-				graphics.text(this.font, tr("Squad marks: who reached each stop (Route)."), cx, top + 200, 0xFFAAAAAA);
+				heading(graphics, "Alerts", cx, top + 16, 136);
+				heading(graphics, "Squad", cx + 144, top + 16, 136);
+				heading(graphics, "Other", cx, top + 106, 136);
 			} else if (page == 5) {
-				graphics.text(this.font, status.isEmpty() ? tr("Your squad sees when you reach a stop (by /msg).") : status, cx, top + 18, status.isEmpty() ? 0xFFAAAAAA : 0xFF55FF55);
+				if (!status.isEmpty()) graphics.text(this.font, status, cx, top + 18, 0xFF55FF55);
 				List<String[]> rows = teamRows();
 				if (rows.isEmpty()) graphics.text(this.font, tr("Add the friends who have the mod."), cx, top + 68, 0xFFAAAAAA);
 				for (int i = 0; i < 5 && teamPage * 5 + i < rows.size(); i++) {
@@ -2298,7 +2346,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 						if (last != null) {
 							x2 += this.font.width(st) + 6;
 							String l = "· " + last;
-							int end = me().equals(leader) ? cx + 234 : cx + 280;   // the Kick button's room
+							int end = me().equals(leader) ? cx + 184 : cx + 228;   // the Share and Kick buttons' room
 							while (l.length() > 3 && x2 + this.font.width(l) > end) l = l.substring(0, l.length() - 2) + "…";
 							graphics.text(this.font, l, x2, ry, 0xFFAAAAAA);
 						}
@@ -2444,6 +2492,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		o.addProperty("color", hudColor);
 		o.addProperty("bg", hudBg);
 		o.addProperty("notice", notice);
+		o.addProperty("msgsound", msgSound);
 		o.addProperty("noticestyle", noticeStyle);
 		o.addProperty("noticex", noticeX);
 		o.addProperty("noticey", noticeY);
@@ -2567,6 +2616,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			if (o.has("lang")) Lang.pick = o.get("lang").getAsString().equals("fr") ? "fr" : "en";   // 1.31.0 and later
 			if (o.has("arrive")) arrive = Math.max(5, Math.min(50, o.get("arrive").getAsInt()));   // 1.28.0 and later
 			if (o.has("notice")) notice = o.get("notice").getAsBoolean();   // 1.29.2 and later
+			if (o.has("msgsound")) msgSound = o.get("msgsound").getAsBoolean();   // 1.29.3 and later
 			if (o.has("noticestyle")) noticeStyle = Math.max(0, Math.min(2, o.get("noticestyle").getAsInt()));
 			if (o.has("noticex") && o.has("noticey")) {
 				noticeX = o.get("noticex").getAsFloat();
