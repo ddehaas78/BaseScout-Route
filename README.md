@@ -60,7 +60,7 @@ Fabric Loader 0.20.1 or newer and Fabric API for 26.3, then the mod's `.jar` in 
 ## The codes
 
 - short, for the chat: `B2` + `o` / `n` / `e` (Overworld, Nether, End) + `:` + the stops `x,z,key` separated by `;`, x and z in base 36, `key` the site's structure key (none for a point of the map); `x,z,key,y` for a deep stop (its height, base 36 too). The names shown in game come from the keys (English).
-- long: `BSR1:` then base64 of `{"dim": 0 | -1 | 1, "stops": [[x, z, name], …]}`, names in the site's language; `[x, z, name, y]` for a deep stop.
+- long: `BSR1:` then base64 of `{"dim": 0 | -1 | 1, "stops": [[x, z, name, y or null, key], …]}`: the name is in the site's language, `y` is the height of a deep stop, `key` is the structure's key (the mod then uses its own English name for it, so the tips and the French names work in any language; without it the site's name is used).
 
 ## Build
 
@@ -74,6 +74,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
+| 1.29.7 | Routes copied from the site in another language (long codes) now keep the structure's English name, so the stop tips and the mod's French names work whatever language the site was in |
 | 1.29.6 | Squad message cards: no shadow under the text on the light designs (Parchment and Recipe toast), so it is sharper |
 | 1.29.5 | **Squad message cards**: 6 designs to pick in `/route edit` (the **Design** button): Tooltip, Dark, Colour bar (the player's colour down the left), Parchment (the map's paper), Recipe toast and Terminal. Stone is gone; your design goes back to Tooltip once, pick it again |
 | 1.29.4 | Team: each friend in your list has a **Share** button too, to send them your route (they get **Load it** on their Team page). A friend receives it only if you are in their friends too. Everyone should update |

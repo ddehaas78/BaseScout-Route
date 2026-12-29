@@ -82,7 +82,7 @@ import static fr.basescout.route.Lang.trf;
 /**
  * A route planned on the Base Scout site, in game. The site's Mod button copies the command /route paste B2o:x,z,key;...
  * (B2, then o / n / e for the dimension, then each stop: x and z in base 36 and the structure's key), short enough for
- * the chat; a route too long for it is copied as BSR1: then base64 of {"dim": 0 | -1 | 1, "stops": [[x, z, name], ...]}:
+ * the chat; a route too long for it is copied as BSR1: then base64 of {"dim": 0 | -1 | 1, "stops": [[x, z, name, y or null, key], ...]}:
  * /route paste alone opens a window to paste it in (no length limit there). The next stop shows at
  * the top of the screen with the game's arrow turned towards it and its distance, and reaching it (10 blocks)
  * moves on to the one after. /route edit moves that box anywhere on the screen (dragged with the mouse), resizes it
@@ -328,7 +328,9 @@ public class BaseScoutRoute implements ClientModInitializer {
 			JsonObject o = JsonParser.parseString(new String(Base64.getDecoder().decode(t.substring(5)), StandardCharsets.UTF_8)).getAsJsonObject();
 			for (JsonElement e : o.getAsJsonArray("stops")) {
 				JsonArray a = e.getAsJsonArray();
-				list.add(new Stop(a.get(0).getAsInt(), a.get(1).getAsInt(), a.get(2).getAsString(), a.size() > 3 && !a.get(3).isJsonNull() ? a.get(3).getAsInt() : null));
+				String nm = a.get(2).getAsString();   // the site's name, in its language
+				if (a.size() > 4 && !a.get(4).isJsonNull()) nm = NAMES.getOrDefault(a.get(4).getAsString(), nm);   // 5th: the structure's key: the English name, so the tips and the French names work whatever the site's language
+				list.add(new Stop(a.get(0).getAsInt(), a.get(1).getAsInt(), nm, a.size() > 3 && !a.get(3).isJsonNull() ? a.get(3).getAsInt() : null));
 			}
 			int n = o.has("dim") ? o.get("dim").getAsInt() : 0;
 			d = n == -1 ? "n" : n == 1 ? "e" : "o";
