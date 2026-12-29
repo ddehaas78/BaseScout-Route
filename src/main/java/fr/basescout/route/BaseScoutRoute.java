@@ -127,6 +127,14 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static float hudX = -1, hudY = -1;   // where the box is: its middle across and its top, as parts of the screen (-1: top middle)
 	private static float hudScale = 1;   // the box's size (0.5 to 3)
 	private static int hudColor = 0xFFFF55;   // its text's colour (yellow)
+	private static boolean notice = true;   // a card in the screen's corner for each squad message
+	private static int noticeStyle = 0;   // 0 dark tooltip, 1 stone, 2 clear dark
+	private static float noticeX = -1, noticeY = -1;   // the cards' bottom right corner, as parts of the screen (-1: the corner of the screen)
+	private static float noticeScale = 1;   // the cards' size (0.5 to 3)
+	private static int noticeW = 150, noticeLines = 4;   // a card's width at size 1 (90 to 300) and its most lines of text (1 to 8)
+	private static int noticeL, noticeT, noticeCW, noticeCH;   // the card as /route edit last drew it (gui pixels)
+	private record Notice(String who, String text, long at) {}
+	private static final List<Notice> NOTICES = new ArrayList<>();   // the cards on the screen now, the newest last
 	private static int hudBg = 0x90;   // its background's opacity (0 none, 255 solid)
 	private static int boxL, boxT, boxW, boxH, baseW, baseH;   // the box as last drawn (gui pixels) and at size 1, to grab it in /route gui
 	private static long editFrame = 0;   // last frame /route edit drew the box: the HUD leaves it to the window then
@@ -617,6 +625,10 @@ public class BaseScoutRoute implements ClientModInitializer {
 			case "say" -> {
 				if (SQUAD.contains(from) && !rest.isEmpty() && inThreeSeconds(THEIR_SENDS.computeIfAbsent(from, k2 -> new ArrayDeque<>())) <= 3) {   // no flood
 					chat(from, rest);
+					if (notice) {
+						NOTICES.add(new Notice(from, rest, System.currentTimeMillis()));
+						while (NOTICES.size() > 3) NOTICES.remove(0);
+					}
 					chatUnread = true;
 					ping(mc);
 				}
@@ -998,7 +1010,10 @@ public class BaseScoutRoute implements ClientModInitializer {
 
 	/** Top of the screen (or where /route edit put it): the game's arrow turned towards the stop (as you face), its number, name and distance. */
 	private static void hud(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
-		if (System.currentTimeMillis() - editFrame > 250) box(graphics, false);   // while /route edit is open, its window draws the box
+		if (System.currentTimeMillis() - editFrame > 250) {   // while /route edit is open, its window draws the box and the cards
+			box(graphics, false);
+			notices(graphics, false);
+		}
 	}
 
 	private static void box(GuiGraphicsExtractor graphics, boolean edit) {
@@ -1143,6 +1158,119 @@ public class BaseScoutRoute implements ClientModInitializer {
 		return square;
 	}
 
+	private static final Identifier LOGO = Identifier.fromNamespaceAndPath("basescout_route", "textures/gui/logo_bw.png");   // the mod's picture in black and white, 16 x 16
+
+	private static double clampD(double v, double lo, double hi) {
+		return Math.max(lo, Math.min(hi, v));
+	}
+
+	/** A message cut into lines no wider than width; more than max lines: the last one ends with "...". */
+	private static List<String> wrapNotice(net.minecraft.client.gui.Font font, String text, int width, int max) {
+		List<String> out = new ArrayList<>();
+		String cur = "";
+		for (String w : text.split(" ")) {
+			while (font.width(w) > width) {   // a word wider than a line is cut
+				int n = 1;
+				while (n < w.length() && font.width(w.substring(0, n + 1)) <= width) n++;
+				if (!cur.isEmpty()) {
+					out.add(cur);
+					cur = "";
+				}
+				out.add(w.substring(0, n));
+				w = w.substring(n);
+			}
+			String t = cur.isEmpty() ? w : cur + " " + w;
+			if (font.width(t) <= width) cur = t;
+			else {
+				out.add(cur);
+				cur = w;
+			}
+		}
+		if (!cur.isEmpty()) out.add(cur);
+		if (out.size() > max) {
+			out = new ArrayList<>(out.subList(0, max));
+			String l = out.get(max - 1);
+			while (!l.isEmpty() && font.width(l + "...") > width) l = l.substring(0, l.length() - 1);
+			out.set(max - 1, l + "...");
+		}
+		return out;
+	}
+
+	private static void frame(GuiGraphicsExtractor g, int x0, int y0, int x1, int y1, int col) {   // a 1 pixel frame
+		g.fill(x0, y0, x1, y0 + 1, col);
+		g.fill(x0, y1 - 1, x1, y1, col);
+		g.fill(x0, y0, x0 + 1, y1, col);
+		g.fill(x1 - 1, y0, x1, y1, col);
+	}
+
+	/** One card (squad message): the mod's picture, the player's name in their colour, the text. h is its height at size 1. */
+	private static void card(GuiGraphicsExtractor g, int left, int top, int h, String who, List<String> lines) {
+		Minecraft mc = Minecraft.getInstance();
+		int w = noticeW;
+		g.pose().pushMatrix();
+		g.pose().translate(left, top);
+		g.pose().scale(noticeScale);
+		if (noticeStyle == 0) {   // dark tooltip
+			g.fill(0, 0, w, h, 0xFF100010);
+			frame(g, 1, 1, w - 1, h - 1, 0xFF5000FF);
+			frame(g, 2, 2, w - 2, h - 2, 0xFF28007F);
+		} else if (noticeStyle == 1) {   // stone
+			g.fill(0, 0, w, h, 0xFF3C3C3C);
+			frame(g, 0, 0, w, h, 0xFFC6C6C6);
+			frame(g, 1, 1, w - 1, h - 1, 0xFF8B8B8B);
+		} else {   // clear dark
+			g.fill(0, 0, w, h, 0xB8000000);
+			frame(g, 0, 0, w, h, 0xFFFFFFFF);
+		}
+		g.blit(RenderPipelines.GUI_TEXTURED, LOGO, 6, 6, 0.0F, 0.0F, 16, 16, 16, 16);
+		g.text(mc.font, who, 28, 4, colorOf(who));
+		String label = tr("Squad chat");
+		if (28 + mc.font.width(who) + 8 + mc.font.width(label) <= w - 6) g.text(mc.font, label, w - 6 - mc.font.width(label), 4, 0xFFAAAAAA);
+		for (int i = 0; i < lines.size(); i++) g.text(mc.font, lines.get(i), 28, 15 + 10 * i, 0xFFFFFFFF);
+		g.pose().popMatrix();
+	}
+
+	/** The squad messages' cards, bottom right (or where /route edit put them), the newest at the bottom, 5 seconds each. In /route edit: one example to place and resize. */
+	private static void notices(GuiGraphicsExtractor graphics, boolean edit) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player == null || mc.level == null) return;
+		long now = System.currentTimeMillis();
+		NOTICES.removeIf(n -> now - n.at() > 5000);
+		int gw = graphics.guiWidth(), gh = graphics.guiHeight();
+		int cw = Math.round(noticeW * noticeScale), gap = Math.round(4 * noticeScale);
+		int right = (int) Math.max(cw, Math.min(gw, noticeX < 0 ? gw - 6 : Math.round(noticeX * gw)));
+		int bottom = noticeY < 0 ? gh - 6 : Math.round(noticeY * gh);
+		int textW = noticeW - 34;
+		if (edit) {
+			int h = 20 + 10 * noticeLines, ch = Math.round(h * noticeScale);
+			bottom = (int) Math.max(ch, Math.min(gh, bottom));
+			card(graphics, right - cw, bottom - ch, h, me(), wrapNotice(mc.font, tr("Wait for me at the fortress, I am coming with the iron and the potions, do not go in alone!"), textW, noticeLines));
+			noticeL = right - cw;
+			noticeT = bottom - ch;
+			noticeCW = cw;
+			noticeCH = ch;
+			frame(graphics, noticeL - 1, noticeT - 1, noticeL + cw + 1, noticeT + ch + 1, 0xFFFFFFFF);
+			for (int hx : new int[] { noticeL, noticeL + cw / 2, noticeL + cw }) for (int hy : new int[] { noticeT, noticeT + ch / 2, noticeT + ch }) {
+				if (hx == noticeL + cw / 2 && hy == noticeT + ch / 2) continue;   // not in the middle
+				graphics.fill(hx - 3, hy - 3, hx + 3, hy + 3, 0xFF000000);
+				graphics.fill(hx - 2, hy - 2, hx + 2, hy + 2, 0xFFFFFFFF);
+			}
+			return;
+		}
+		for (int i = NOTICES.size() - 1; i >= 0; i--) {
+			Notice n = NOTICES.get(i);
+			List<String> lines = wrapNotice(mc.font, n.text(), textW, noticeLines);
+			int h = 20 + 10 * lines.size(), ch = Math.round(h * noticeScale);
+			if (bottom - ch < 0) break;
+			card(graphics, right - cw, bottom - ch, h, n.who(), lines);
+			bottom -= ch + gap;
+		}
+	}
+
+	private static Component noticeToggle() {
+		return Component.literal(tr("Chat notice") + colon()).append(Component.literal(notice ? "ON" : "OFF").withStyle(notice ? ChatFormatting.GREEN : ChatFormatting.RED));
+	}
+
 	private static final Identifier ARROW = Identifier.withDefaultNamespace("textures/item/arrow.png");
 
 	/** The game's arrow (the bow's, 16 x 16, its tip at the top right) turned so it points up, then by the angle (radians, positive: clockwise). */
@@ -1166,9 +1294,10 @@ public class BaseScoutRoute implements ClientModInitializer {
 	/** /route edit: drag the box anywhere, its corners to resize it, the colour wheel for its text, a bar for its background. Reset: top middle, size 1, yellow, default background. */
 	static class MoveScreen extends Screen {
 		private static final int R = 30;   // the wheel's radius
-		private int drag = 0;   // 1 moving, 2 resizing (a corner), 3 resizing around the middle (top or bottom handle), 4 wheel, 5 brightness, 6 background
+		private int drag = 0;   // 11 to 14: the notice card (move, corner, width, height); 1 moving, 2 resizing (a corner), 3 resizing around the middle (top or bottom handle), 4 wheel, 5 brightness, 6 background
 		private double grabX, grabY;   // moving: where the box was grabbed; resizing: the opposite corner, which stays put
 		private boolean right, bottom;   // resizing: which corner is dragged
+		private boolean nRight, nBottom;   // the same, for the notice card
 		private float hue, sat, val;
 		private int wx, wy, sx, sy;   // the wheel's middle, the brightness bar's top left
 
@@ -1198,10 +1327,25 @@ public class BaseScoutRoute implements ClientModInitializer {
 				hudScale = 1;
 				hudColor = 0xFFFF55;
 				hudBg = 0x90;
+				noticeX = -1;
+				noticeY = -1;
+				noticeScale = 1;
+				noticeW = 150;
+				noticeLines = 4;
 				readColor();
 				save();
 			}).pos(this.width / 2 - 102, y).size(100, 20).build());
 			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).pos(this.width / 2 + 2, y).size(100, 20).build());
+			this.addRenderableWidget(Button.builder(noticeToggle(), b -> {
+				notice = !notice;
+				b.setMessage(noticeToggle());
+				save();
+			}).pos(this.width / 2 - 102, y - 54).size(100, 20).build());
+			this.addRenderableWidget(Button.builder(Component.literal(tr("Design: ") + tr(new String[] { "Tooltip", "Stone", "Dark" }[noticeStyle])), b -> {
+				noticeStyle = (noticeStyle + 1) % 3;
+				b.setMessage(Component.literal(tr("Design: ") + tr(new String[] { "Tooltip", "Stone", "Dark" }[noticeStyle])));
+				save();
+			}).pos(this.width / 2 + 2, y - 54).size(100, 20).build());
 			wx = this.width / 2 - 12;
 			wy = Math.min(this.height / 2 + 30, this.height - R - 4);
 			sx = wx + R + 12;
@@ -1217,7 +1361,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
 			super.extractRenderState(graphics, mouseX, mouseY, delta);
 			int y = this.height / 2 - 30;
-			graphics.centeredText(this.font, tr("Drag the box to move it, a corner or the middle handles to resize it"), this.width / 2, y - 26, 0xFFFFFFFF);
+			graphics.centeredText(this.font, tr("Drag a box to move it, a corner to resize it, the notice's middle handles to stretch it"), this.width / 2, y - 26, 0xFFFFFFFF);
 			graphics.centeredText(this.font, tr("Text colour below · Reset: top, normal size, yellow · Done or Esc"), this.width / 2, y - 14, 0xFFAAAAAA);
 			for (int dy = -R; dy < R; dy += 2) for (int dx = -R; dx < R; dx += 2) {   // the wheel: hue around, saturation outwards
 				double d = Math.hypot(dx + 1, dy + 1);
@@ -1240,6 +1384,35 @@ public class BaseScoutRoute implements ClientModInitializer {
 			if (drag == 1) graphics.fill(this.width / 2, 0, this.width / 2 + 1, this.height, hudX == 0.5f ? 0xFF55FF55 : 0x60FFFFFF);   // the middle line, green when centred
 			editFrame = System.currentTimeMillis();
 			box(graphics, true);
+			notices(graphics, true);
+		}
+
+		/** The notice card under the mouse: 11 its body (move), 12 a corner (resize), 13 a side's middle (width), 14 the top's or bottom's middle (height); 0 none. */
+		private int cardHit(double mx, double my) {
+			double l = noticeL, r = noticeL + noticeCW, t = noticeT, b = noticeT + noticeCH;
+			if (noticeCW == 0) return 0;
+			boolean nearX = Math.abs(mx - l) <= 4 || Math.abs(mx - r) <= 4, nearY = Math.abs(my - t) <= 4 || Math.abs(my - b) <= 4;
+			nRight = Math.abs(mx - r) < Math.abs(mx - l);
+			nBottom = Math.abs(my - b) < Math.abs(my - t);
+			if (nearX && nearY) {
+				grabX = nRight ? l : r;
+				grabY = nBottom ? t : b;
+				return 12;
+			}
+			if (nearX && Math.abs(my - (t + b) / 2) <= 7) {
+				grabX = nRight ? l : r;
+				return 13;
+			}
+			if (nearY && Math.abs(mx - (l + r) / 2) <= 7) {
+				grabY = nBottom ? t : b;
+				return 14;
+			}
+			if (mx >= l && mx <= r && my >= t && my <= b) {
+				grabX = mx - l;
+				grabY = my - t;
+				return 11;
+			}
+			return 0;
 		}
 
 		private void pick(double mx, double my) {   // a click or drag on the wheel or a bar
@@ -1274,12 +1447,14 @@ public class BaseScoutRoute implements ClientModInitializer {
 				drag = 3;
 				grabX = boxL + boxW / 2.0;   // the middle, which stays put
 				grabY = boxT + boxH / 2.0;
+			} else if ((drag = cardHit(mx, my)) != 0) {
+				// the notice card: cardHit set what it needs
 			} else if (mx >= boxL && mx <= boxL + boxW && my >= boxT && my <= boxT + boxH) {
 				drag = 1;
 				grabX = mx - boxL;
 				grabY = my - boxT;
 			} else return false;
-			if (drag >= 4) pick(mx, my);
+			if (drag >= 4 && drag <= 6) pick(mx, my);
 			return true;
 		}
 
@@ -1287,8 +1462,26 @@ public class BaseScoutRoute implements ClientModInitializer {
 		public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
 			double mx = event.x(), my = event.y();
 			if (drag == 0) return super.mouseDragged(event, dx, dy);
-			if (drag >= 4) pick(mx, my);
-			else if (drag == 2) {   // the box grows from the opposite corner, keeping its shape
+			if (drag >= 4 && drag <= 6) pick(mx, my);
+			else if (drag == 11) {   // the notice card moves
+				double left = clampD(mx - grabX, 0, this.width - noticeCW), top = clampD(my - grabY, 0, this.height - noticeCH);
+				noticeX = (float) ((left + noticeCW) / this.width);
+				noticeY = (float) ((top + noticeCH) / this.height);
+			} else if (drag == 12) {   // a corner: all of it grows, keeping its shape
+				double bw1 = noticeW, bh1 = 20 + 10 * noticeLines;
+				noticeScale = (float) clampD(Math.max(Math.abs(mx - grabX) / bw1, Math.abs(my - grabY) / bh1), 0.5, 3);
+				double w = bw1 * noticeScale, h = bh1 * noticeScale, left = nRight ? grabX : grabX - w, top = nBottom ? grabY : grabY - h;
+				noticeX = (float) ((left + w) / this.width);
+				noticeY = (float) ((top + h) / this.height);
+			} else if (drag == 13) {   // a side: wider or narrower, the text keeps its size
+				noticeW = (int) clampD(Math.round(Math.abs(mx - grabX) / noticeScale), 90, 300);
+				double w = noticeW * noticeScale, left = nRight ? grabX : grabX - w;
+				noticeX = (float) ((left + w) / this.width);
+			} else if (drag == 14) {   // the top or the bottom: room for more or fewer lines
+				noticeLines = (int) clampD(Math.round((Math.abs(my - grabY) / noticeScale - 20) / 10), 1, 8);
+				double h = (20 + 10 * noticeLines) * noticeScale, top = nBottom ? grabY : grabY - h;
+				noticeY = (float) ((top + h) / this.height);
+			} else if (drag == 2) {   // the box grows from the opposite corner, keeping its shape
 				hudScale = (float) Math.max(0.5, Math.min(3, Math.max(Math.abs(mx - grabX) / baseW, Math.abs(my - grabY) / baseH)));
 				double w = baseW * hudScale, h = baseH * hudScale, left = right ? grabX : grabX - w, top = bottom ? grabY : grabY - h;
 				hudX = (float) ((left + w / 2) / this.width);
@@ -1868,6 +2061,11 @@ public class BaseScoutRoute implements ClientModInitializer {
 				b.setMessage(toggleText(10));
 				save();
 			}).pos(cx + 154, top + 28).size(126, 20).build());
+			this.addRenderableWidget(Button.builder(noticeToggle(), b -> {
+				notice = !notice;
+				b.setMessage(noticeToggle());
+				save();
+			}).pos(cx + 154, top + 80).size(126, 20).build());
 		}
 
 		/** Saving the route under a name, and the saved ones (5 a page): Load, Delete (clicked twice). */
@@ -2136,6 +2334,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			if (Minecraft.getInstance().level != null) {   // the box, sharp, above the window's shade
 				editFrame = System.currentTimeMillis();
 				box(graphics, false);
+				notices(graphics, false);
 			}
 		}
 
@@ -2244,6 +2443,13 @@ public class BaseScoutRoute implements ClientModInitializer {
 		o.addProperty("scale", hudScale);
 		o.addProperty("color", hudColor);
 		o.addProperty("bg", hudBg);
+		o.addProperty("notice", notice);
+		o.addProperty("noticestyle", noticeStyle);
+		o.addProperty("noticex", noticeX);
+		o.addProperty("noticey", noticeY);
+		o.addProperty("noticescale", noticeScale);
+		o.addProperty("noticew", noticeW);
+		o.addProperty("noticelines", noticeLines);
 		o.addProperty("arrive", arrive);
 		if (Lang.pick != null) o.addProperty("lang", Lang.pick);   // English or French, when picked in /route gui
 		o.addProperty("mark", mark);
@@ -2360,6 +2566,15 @@ public class BaseScoutRoute implements ClientModInitializer {
 			if (o.has("color")) hudColor = o.get("color").getAsInt() & 0xFFFFFF;
 			if (o.has("lang")) Lang.pick = o.get("lang").getAsString().equals("fr") ? "fr" : "en";   // 1.31.0 and later
 			if (o.has("arrive")) arrive = Math.max(5, Math.min(50, o.get("arrive").getAsInt()));   // 1.28.0 and later
+			if (o.has("notice")) notice = o.get("notice").getAsBoolean();   // 1.29.2 and later
+			if (o.has("noticestyle")) noticeStyle = Math.max(0, Math.min(2, o.get("noticestyle").getAsInt()));
+			if (o.has("noticex") && o.has("noticey")) {
+				noticeX = o.get("noticex").getAsFloat();
+				noticeY = o.get("noticey").getAsFloat();
+			}
+			if (o.has("noticescale")) noticeScale = Math.max(0.5f, Math.min(3, o.get("noticescale").getAsFloat()));
+			if (o.has("noticew")) noticeW = Math.max(90, Math.min(300, o.get("noticew").getAsInt()));
+			if (o.has("noticelines")) noticeLines = Math.max(1, Math.min(8, o.get("noticelines").getAsInt()));
 			if (o.has("bg")) hudBg = Math.max(0, Math.min(255, o.get("bg").getAsInt()));   // 1.25.0 and later
 			if (o.has("ding")) ding = o.get("ding").getAsBoolean();   // 1.19.0 and later
 			if (o.has("close")) closeAlert = o.get("close").getAsBoolean();
