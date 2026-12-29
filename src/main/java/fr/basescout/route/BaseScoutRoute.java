@@ -129,8 +129,9 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static float hudScale = 1;   // the box's size (0.5 to 3)
 	private static int hudColor = 0xFFFF55;   // its text's colour (yellow)
 	private static boolean msgSound = true;   // the pling for a squad message
+	private static final String[] NOTICE_STYLES = { "Tooltip", "Dark", "Colour bar", "Parchment", "Recipe toast", "Terminal" };
 	private static boolean notice = true;   // a card in the screen's corner for each squad message
-	private static int noticeStyle = 0;   // 0 dark tooltip, 1 stone, 2 clear dark
+	private static int noticeStyle = 0;   // 0 tooltip, 1 dark, 2 colour bar, 3 parchment, 4 recipe toast, 5 terminal
 	private static float noticeX = -1, noticeY = -1;   // the cards' bottom right corner, as parts of the screen (-1: the corner of the screen)
 	private static float noticeScale = 1;   // the cards' size (0.5 to 3)
 	private static int noticeW = 150, noticeLines = 4;   // a card's width at size 1 (90 to 300) and its most lines of text (1 to 8)
@@ -1228,27 +1229,74 @@ public class BaseScoutRoute implements ClientModInitializer {
 	}
 
 	/** One card (squad message): the mod's picture, the player's name in their colour, the text. h is its height at size 1. */
+	private static final Identifier MAP_PAPER = Identifier.withDefaultNamespace("textures/map/map_background.png");   // the game's own pictures, drawn from the game (none is copied here)
+	private static final Identifier TOAST_LIGHT = Identifier.withDefaultNamespace("textures/gui/sprites/toast/recipe.png");
+
+	/** A picture used as a frame of any size: its corners and its edges (b pixels, repeated) around a flat colour. */
+	private static void slice(GuiGraphicsExtractor g, Identifier tex, int tw, int th, int b, int w, int h, int mid) {
+		g.fill(b, b, w - b, h - b, mid);
+		g.blit(RenderPipelines.GUI_TEXTURED, tex, 0, 0, 0.0F, 0.0F, b, b, tw, th);
+		g.blit(RenderPipelines.GUI_TEXTURED, tex, w - b, 0, (float) (tw - b), 0.0F, b, b, tw, th);
+		g.blit(RenderPipelines.GUI_TEXTURED, tex, 0, h - b, 0.0F, (float) (th - b), b, b, tw, th);
+		g.blit(RenderPipelines.GUI_TEXTURED, tex, w - b, h - b, (float) (tw - b), (float) (th - b), b, b, tw, th);
+		int sx = tw - 2 * b, sy = th - 2 * b;
+		for (int x = b; x < w - b; x += sx) {
+			int sw = Math.min(sx, w - b - x);
+			g.blit(RenderPipelines.GUI_TEXTURED, tex, x, 0, (float) b, 0.0F, sw, b, tw, th);
+			g.blit(RenderPipelines.GUI_TEXTURED, tex, x, h - b, (float) b, (float) (th - b), sw, b, tw, th);
+		}
+		for (int y = b; y < h - b; y += sy) {
+			int sh = Math.min(sy, h - b - y);
+			g.blit(RenderPipelines.GUI_TEXTURED, tex, 0, y, 0.0F, (float) b, b, sh, tw, th);
+			g.blit(RenderPipelines.GUI_TEXTURED, tex, w - b, y, (float) (tw - b), (float) b, b, sh, tw, th);
+		}
+	}
+
+	private static int darker(int c, float f) {
+		return 0xFF000000 | (int) ((c >> 16 & 255) * f) << 16 | (int) ((c >> 8 & 255) * f) << 8 | (int) ((c & 255) * f);
+	}
+
+	/** One card (squad message): the mod's picture, the player's name in their colour, the text. h is its height at size 1. noticeStyle picks how it looks. */
 	private static void card(GuiGraphicsExtractor g, int left, int top, int h, String who, List<String> lines) {
 		Minecraft mc = Minecraft.getInstance();
-		int w = noticeW;
+		int w = noticeW, nameCol = colorOf(who), textCol = 0xFFFFFFFF, plate = 0, off = 0;
+		String shown = who;
 		g.pose().pushMatrix();
 		g.pose().translate(left, top);
 		g.pose().scale(noticeScale);
-		if (noticeStyle == 0) {   // dark tooltip
+		if (noticeStyle == 0) {   // tooltip
 			g.fill(0, 0, w, h, 0xFF100010);
 			frame(g, 1, 1, w - 1, h - 1, 0xFF5000FF);
 			frame(g, 2, 2, w - 2, h - 2, 0xFF28007F);
-		} else if (noticeStyle == 1) {   // stone
-			g.fill(0, 0, w, h, 0xFF3C3C3C);
-			frame(g, 0, 0, w, h, 0xFFC6C6C6);
-			frame(g, 1, 1, w - 1, h - 1, 0xFF8B8B8B);
-		} else {   // clear dark
+		} else if (noticeStyle == 1) {   // clear dark
 			g.fill(0, 0, w, h, 0xB8000000);
 			frame(g, 0, 0, w, h, 0xFFFFFFFF);
+		} else if (noticeStyle == 2) {   // colour bar: the player's colour down the left
+			g.fill(0, 0, w, h, 0xFF141416);
+			frame(g, 0, 0, w, h, 0xFF46464A);
+			g.fill(0, 0, 4, h, nameCol);
+			off = 4;
+		} else if (noticeStyle == 3) {   // parchment: the map's paper
+			slice(g, MAP_PAPER, 64, 64, 6, w, h, 0xFFD6BE96);
+			nameCol = darker(nameCol, 0.5F);
+			textCol = 0xFF463018;
+			plate = 0xFF342412;
+		} else if (noticeStyle == 4) {   // recipe toast: the light grey one
+			slice(g, TOAST_LIGHT, 160, 32, 3, w, h, 0xFFDEDEDE);
+			nameCol = darker(nameCol, 0.45F);
+			textCol = 0xFF282828;
+			plate = 0xFF3C3C3C;
+		} else {   // terminal
+			g.fill(0, 0, w, h, 0xFF040A04);
+			frame(g, 0, 0, w, h, 0xFF28A03C);
+			nameCol = 0xFF6EFF82;
+			textCol = 0xFF46E664;
+			shown = "> " + who;
 		}
-		g.blit(RenderPipelines.GUI_TEXTURED, LOGO, 6, 6, 0.0F, 0.0F, 16, 16, 16, 16);
-		g.text(mc.font, who, 28, 4, colorOf(who));
-		for (int i = 0; i < lines.size(); i++) g.text(mc.font, lines.get(i), 28, 15 + 10 * i, 0xFFFFFFFF);
+		if (plate != 0) g.fill(5 + off, 5, 23 + off, 23, plate);   // a dark square for the black and white picture on a light card
+		g.blit(RenderPipelines.GUI_TEXTURED, LOGO, 6 + off, 6, 0.0F, 0.0F, 16, 16, 16, 16);
+		g.text(mc.font, shown, 28 + off, 4, nameCol);
+		for (int i = 0; i < lines.size(); i++) g.text(mc.font, lines.get(i), 28 + off, 15 + 10 * i, textCol);
 		g.pose().popMatrix();
 	}
 
@@ -1262,7 +1310,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		int cw = Math.round(noticeW * noticeScale), gap = Math.round(4 * noticeScale);
 		int right = (int) Math.max(cw, Math.min(gw, noticeX < 0 ? gw - 6 : Math.round(noticeX * gw)));
 		int bottom = noticeY < 0 ? gh - 6 : Math.round(noticeY * gh);
-		int textW = noticeW - 34;
+		int textW = noticeW - (noticeStyle == 2 ? 38 : 34);   // the colour bar takes 4 more
 		if (edit) {
 			int h = 20 + 10 * noticeLines, ch = Math.round(h * noticeScale);
 			bottom = (int) Math.max(ch, Math.min(gh, bottom));
@@ -1363,9 +1411,9 @@ public class BaseScoutRoute implements ClientModInitializer {
 				b.setMessage(noticeToggle());
 				save();
 			}).pos(this.width / 2 - 102, y - 54).size(100, 20).build());
-			this.addRenderableWidget(Button.builder(Component.literal(tr("Design: ") + tr(new String[] { "Tooltip", "Stone", "Dark" }[noticeStyle])), b -> {
-				noticeStyle = (noticeStyle + 1) % 3;
-				b.setMessage(Component.literal(tr("Design: ") + tr(new String[] { "Tooltip", "Stone", "Dark" }[noticeStyle])));
+			this.addRenderableWidget(Button.builder(Component.literal(tr("Design: ") + tr(NOTICE_STYLES[noticeStyle])), b -> {
+				noticeStyle = (noticeStyle + 1) % NOTICE_STYLES.length;
+				b.setMessage(Component.literal(tr("Design: ") + tr(NOTICE_STYLES[noticeStyle])));
 				save();
 			}).pos(this.width / 2 + 2, y - 54).size(100, 20).build());
 			wx = this.width / 2 - 12;
@@ -2500,7 +2548,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		o.addProperty("bg", hudBg);
 		o.addProperty("notice", notice);
 		o.addProperty("msgsound", msgSound);
-		o.addProperty("noticestyle", noticeStyle);
+		o.addProperty("noticedesign", noticeStyle);
 		o.addProperty("noticex", noticeX);
 		o.addProperty("noticey", noticeY);
 		o.addProperty("noticescale", noticeScale);
@@ -2624,7 +2672,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			if (o.has("arrive")) arrive = Math.max(5, Math.min(50, o.get("arrive").getAsInt()));   // 1.28.0 and later
 			if (o.has("notice")) notice = o.get("notice").getAsBoolean();   // 1.29.2 and later
 			if (o.has("msgsound")) msgSound = o.get("msgsound").getAsBoolean();   // 1.29.3 and later
-			if (o.has("noticestyle")) noticeStyle = Math.max(0, Math.min(2, o.get("noticestyle").getAsInt()));
+			if (o.has("noticedesign")) noticeStyle = Math.max(0, Math.min(NOTICE_STYLES.length - 1, o.get("noticedesign").getAsInt()));   // 1.29.5 and later (the older "noticestyle" had other numbers)
 			if (o.has("noticex") && o.has("noticey")) {
 				noticeX = o.get("noticex").getAsFloat();
 				noticeY = o.get("noticey").getAsFloat();
