@@ -128,6 +128,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static float hudX = -1, hudY = -1;   // where the box is: its middle across and its top, as parts of the screen (-1: top middle)
 	private static float hudScale = 1;   // the box's size (0.5 to 3)
 	private static int hudColor = 0xFFFF55;   // its text's colour (yellow)
+	private static int noticeSecs = 5;   // how long a squad message card stays: 3, 5 or 10 seconds
 	private static boolean msgSound = true;   // the pling for a squad message
 	private static final String[] NOTICE_STYLES = { "Tooltip", "Dark", "Colour bar", "Parchment", "Recipe toast", "Terminal" };
 	private static boolean notice = true;   // a card in the screen's corner for each squad message
@@ -140,7 +141,6 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static final List<Notice> NOTICES = new ArrayList<>();   // the cards on the screen now, the newest last
 	private static int hudBg = 0x90;   // its background's opacity (0 none, 255 solid)
 	private static int boxL, boxT, boxW, boxH, baseW, baseH;   // the box as last drawn (gui pixels) and at size 1, to grab it in /route gui
-	private static long editFrame = 0;   // last frame /route edit drew the box: the HUD leaves it to the window then
 	private static String code = null;   // the code the route was loaded from (for /route share)
 	private static final Map<String, JsonObject> SAVED = new LinkedHashMap<>();   // /route save: routes by name
 	private static final Map<String, JsonObject> WORLDS = new LinkedHashMap<>();   // the route of each server or world, switched to on joining it
@@ -1037,7 +1037,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 
 	/** Top of the screen (or where /route edit put it): the game's arrow turned towards the stop (as you face), its number, name and distance. */
 	private static void hud(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
-		if (System.currentTimeMillis() - editFrame > 250) {   // while /route edit is open, its window draws the box and the cards
+		Screen open = Minecraft.getInstance().gui.screen();
+		if (!(open instanceof MoveScreen) && !(open instanceof KeysScreen)) {   // while /route edit or /route gui is open, its window draws the box and the cards (sharp, above its shade)
 			box(graphics, false);
 			notices(graphics, false);
 		}
@@ -1308,7 +1309,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.player == null || mc.level == null) return;
 		long now = System.currentTimeMillis();
-		NOTICES.removeIf(n -> now - n.at() > 5000);
+		NOTICES.removeIf(n -> now - n.at() > noticeSecs * 1000L);
 		int gw = graphics.guiWidth(), gh = graphics.guiHeight();
 		int cw = Math.round(noticeW * noticeScale), gap = Math.round(4 * noticeScale);
 		int right = (int) Math.max(cw, Math.min(gw, noticeX < 0 ? gw - 6 : Math.round(noticeX * gw)));
@@ -1455,7 +1456,6 @@ public class BaseScoutRoute implements ClientModInitializer {
 			graphics.fill(at - 2, oy - 2, at + 2, oy + 8, 0xFFFFFFFF);
 			graphics.centeredText(this.font, trf("Background: %d%%", Math.round(hudBg * 100 / 255f)), this.width / 2, oy + 11, 0xFFFFFFFF);
 			if (drag == 1) graphics.fill(this.width / 2, 0, this.width / 2 + 1, this.height, hudX == 0.5f ? 0xFF55FF55 : 0x60FFFFFF);   // the middle line, green when centred
-			editFrame = System.currentTimeMillis();
 			box(graphics, true);
 			notices(graphics, true);
 		}
@@ -1582,7 +1582,6 @@ public class BaseScoutRoute implements ClientModInitializer {
 
 		@Override
 		public void onClose() {
-			editFrame = 0;
 			save();
 			Minecraft.getInstance().gui.setScreen(parent);
 		}
@@ -2148,7 +2147,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 			int[] left = { 5, 6, 7 }, right = { 8, 9, 11, 12 };
 			for (int k = 0; k < left.length; k++) toggle(left[k], cx, top + 28 + k * 24);
 			for (int k = 0; k < right.length; k++) toggle(right[k], cx + 144, top + 28 + k * 24);
-			toggle(10, cx, top + 118);
+			toggle(10, cx, top + 122);
+			toggle(13, cx + 144, top + 122);
 		}
 
 		private void toggle(int i, int x, int y) {
@@ -2160,13 +2160,14 @@ public class BaseScoutRoute implements ClientModInitializer {
 				else if (i == 9) squadMarks = !squadMarks;
 				else if (i == 10) updateCheck = !updateCheck;
 				else if (i == 11) notice = !notice;
+				else if (i == 13) noticeSecs = noticeSecs == 3 ? 5 : noticeSecs == 5 ? 10 : 3;
 				else msgSound = !msgSound;
 				btn.setMessage(toggleText(i));
 				save();
 			}).pos(x, y).size(136, 20).build();
 			String tip = new String[] { "A bell when you reach a stop.", "A message when the stop comes in sight.", "Far from the stop: shows the way through the Nether, which is 8 times shorter.",
 					"Shows the routes your squad sends you on the Team page.", "Shows who in your squad reached each stop (Route page).", "Asks Modrinth, once per game, if a newer version is out.",
-					"A small card in the screen's corner for each squad message. Place it with Edit the box.", "A pling when a squad message arrives." }[i <= 9 ? i - 5 : i == 10 ? 5 : i == 11 ? 6 : 7];
+					"A small card in the screen's corner for each squad message. Place it with Edit the box.", "A pling when a squad message arrives.", "How long a squad message card stays on the screen." }[i <= 9 ? i - 5 : i == 10 ? 5 : i == 11 ? 6 : i == 12 ? 7 : 8];
 			b.setTooltip(Tooltip.create(Component.literal(tr(tip))));
 			this.addRenderableWidget(b);
 		}
@@ -2286,6 +2287,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		}
 
 		private static Component toggleText(int i) {
+			if (i == 13) return Component.literal(tr("Card time: ") + noticeSecs + " s");
 			if (i == 11) return noticeToggle();
 			if (i == 12) return Component.literal(tr("Message sound") + colon()).append(Component.literal(msgSound ? "ON" : "OFF").withStyle(msgSound ? ChatFormatting.GREEN : ChatFormatting.RED));
 			if (i == 10) return Component.literal(tr("Update check: ")).append(Component.literal(updateCheck ? "ON" : "OFF").withStyle(updateCheck ? ChatFormatting.GREEN : ChatFormatting.RED));
@@ -2438,7 +2440,6 @@ public class BaseScoutRoute implements ClientModInitializer {
 				if (pages > 1) graphics.centeredText(this.font, (savedPage + 1) + "/" + pages, cx + 228, top + 212, 0xFFAAAAAA);
 			}
 			if (Minecraft.getInstance().level != null) {   // the box, sharp, above the window's shade
-				editFrame = System.currentTimeMillis();
 				box(graphics, false);
 				notices(graphics, false);
 			}
@@ -2551,6 +2552,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		o.addProperty("bg", hudBg);
 		o.addProperty("notice", notice);
 		o.addProperty("msgsound", msgSound);
+		o.addProperty("noticesecs", noticeSecs);
 		o.addProperty("noticedesign", noticeStyle);
 		o.addProperty("noticex", noticeX);
 		o.addProperty("noticey", noticeY);
@@ -2674,6 +2676,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			if (o.has("lang")) Lang.pick = o.get("lang").getAsString().equals("fr") ? "fr" : "en";   // 1.31.0 and later
 			if (o.has("arrive")) arrive = Math.max(5, Math.min(50, o.get("arrive").getAsInt()));   // 1.28.0 and later
 			if (o.has("notice")) notice = o.get("notice").getAsBoolean();   // 1.29.2 and later
+			if (o.has("noticesecs")) noticeSecs = o.get("noticesecs").getAsInt() == 3 ? 3 : o.get("noticesecs").getAsInt() == 10 ? 10 : 5;
 			if (o.has("msgsound")) msgSound = o.get("msgsound").getAsBoolean();   // 1.29.3 and later
 			if (o.has("noticedesign")) noticeStyle = Math.max(0, Math.min(NOTICE_STYLES.length - 1, o.get("noticedesign").getAsInt()));   // 1.29.5 and later (the older "noticestyle" had other numbers)
 			if (o.has("noticex") && o.has("noticey")) {

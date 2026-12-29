@@ -278,6 +278,8 @@ final class Lang {
 		{ "Unblock", "Débloquer" },
 		{ "Unblocked %s", "%s débloqué" },
 		{ "Update check: ", "Mises à jour : " },
+		{ "Card time: ", "Durée des cartes : " },
+		{ "How long a squad message card stays on the screen.", "Combien de temps une carte de message de squad reste à l'écran." },
 		{ "Villagers to trade with; the bell is in the middle.", "Villageois pour échanger ; la cloche est au milieu." },
 		{ "Vindicators and evokers: totems of undying.", "Vindicateurs et évocateurs : totems d'immortalité." },
 		{ "You joined %s's squad", "Tu as rejoint le groupe de %s" },
