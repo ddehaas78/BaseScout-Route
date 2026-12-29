@@ -241,6 +241,7 @@ final class Lang {
 		{ "Send", "Envoyer" },
 		{ "Send route to squad", "Envoyer au groupe" },
 		{ "Sent to %s", "Envoyé à %s" },
+		{ "Sends the route you have to this friend (they need you in their friends too).", "Envoie l'itinéraire que tu as à cet ami (il doit t'avoir dans ses amis)." },
 		{ "Sent to %d member", "Envoyé à %d membre" },
 		{ "Sent to %d members", "Envoyé à %d membres" },
 		{ "Share", "Partager" },

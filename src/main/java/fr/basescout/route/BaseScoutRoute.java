@@ -710,7 +710,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			case "route" -> {   // a squad member's route ("code name"): Load it on the Team page (a sound, and ✉ on the Team tab), not in the chat
 				String[] w = rest.split(" ", 2);
 				String code = w[0], rname = w.length > 1 ? w[1].trim() : "";
-				if (SQUAD.contains(from) && squadRoutes && SHARED.matcher("/route paste " + code).matches()) {
+				if ((SQUAD.contains(from) || FRIENDS.stream().anyMatch(from::equalsIgnoreCase)) && squadRoutes && SHARED.matcher("/route paste " + code).matches()) {
 					ROUTES_IN.put(from, new String[] { code, rname });
 					ping(mc);
 				}
@@ -762,6 +762,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static int shareTo(JsonObject r, String nm, String only) {
 		List<String> to = new ArrayList<>(), what = new ArrayList<>();
 		for (String m : SQUAD) if (only == null || m.equals(only)) to.add(m);
+		if (only != null && to.isEmpty()) to.add(only);   // one friend, not in the squad
 		if (to.isEmpty()) return -2;
 		String c = "route " + me() + " " + routeCode(r), with = nm == null ? "" : " " + nm;
 		for (String m : to) {
@@ -1877,6 +1878,12 @@ public class BaseScoutRoute implements ClientModInitializer {
 						reopen();
 					}).pos(cx + 238, ry).size(42, 20).tooltip(tip("Removes this member from the squad (click twice).")).build());
 				} else if (r[0].equals("friend")) {
+					Button fshare = this.addRenderableWidget(Button.builder(Component.literal(tr("Share")), b -> {   // the route now, to this friend only
+						int sn = shareTo(routeJson(), routeName, n);
+						status = sn < 0 ? shareError(sn) : trf("Sent to %s", n);
+						reopen();
+					}).pos(cx + 130, ry).size(44, 20).tooltip(tip("Sends the route you have to this friend (they need you in their friends too).")).build());
+					fshare.active = !STOPS.isEmpty();
 					Button inv = this.addRenderableWidget(Button.builder(Component.literal(tr("Invite")), b -> {
 						invite(n);
 						status = trf("Invite sent to %s", n);
