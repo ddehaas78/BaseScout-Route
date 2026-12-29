@@ -128,6 +128,12 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static float hudX = -1, hudY = -1;   // where the box is: its middle across and its top, as parts of the screen (-1: top middle)
 	private static float hudScale = 1;   // the box's size (0.5 to 3)
 	private static int hudColor = 0xFFFF55;   // its text's colour (yellow)
+	private static final String[] BOX_STYLES = { "Classic", "Tooltip", "Dark", "Colour bar", "Parchment", "Recipe toast", "Terminal" };
+	private static final int[] BOX_PAD = { 0, 3, 2, 2, 6, 4, 2 };   // the room each style's frame takes around the box's content
+	private static final String[] POINTERS = { "Arrow", "Compass", "Point" };
+	private static int boxStyle = 0;   // the top box's look: the same ones as the cards, and Classic (a shaded background in the text's colour)
+	private static int pointer = 0;   // 0 the game's arrow, 1 the game's compass, 2 a point
+	private static Boolean compassPictures;   // are the game's compass pictures there (checked once)
 	private static int noticeSecs = 5;   // how long a squad message card stays: 3, 5 or 10 seconds
 	private static boolean msgSound = true;   // the pling for a squad message
 	private static final String[] NOTICE_STYLES = { "Tooltip", "Dark", "Colour bar", "Parchment", "Recipe toast", "Terminal" };
@@ -1071,9 +1077,12 @@ public class BaseScoutRoute implements ClientModInitializer {
 			if (netherTip && f == 1 && dim.endsWith("overworld") && Math.hypot(dx, dz) > 1000) text += " · " + tr("via the Nether") + " " + Math.round(Math.hypot(dx, dz) / 8);   // far: the Nether's way is 8 times shorter
 		}
 		boolean nav = !Double.isNaN(rel);
-		int icon = nav ? 18 : 0, gw = graphics.guiWidth(), gh = graphics.guiHeight();
-		baseW = mc.font.width(text) + icon + 4;   // the box at size 1, tight around the arrow and the text
-		baseH = nav ? 16 : 12;
+		int ptr = pointer == 1 && !compassOk(mc) ? 2 : pointer;   // no compass pictures: the point instead
+		int isz = ptr == 1 ? 20 : ptr == 2 ? 14 : 16;   // the pointer's size at size 1
+		int icon = nav ? isz + 2 : 0, gw = graphics.guiWidth(), gh = graphics.guiHeight();
+		int pad = BOX_PAD[boxStyle], ox = pad + (boxStyle == 3 ? 4 : 0);   // the colour bar takes 4 more on the left
+		baseW = mc.font.width(text) + icon + 4 + 2 * pad + (boxStyle == 3 ? 4 : 0);   // the box at size 1, tight around the pointer and the text
+		baseH = (nav ? isz + 2 : 12) + 2 * pad;
 		int bw = Math.round(baseW * hudScale), bh = Math.round(baseH * hudScale);
 		int left = hudX < 0 ? (gw - bw) / 2 : Math.round(hudX * gw - bw / 2f), top = hudX < 0 ? (nav ? 2 : 1) : Math.round(hudY * gh);
 		left = Math.max(0, Math.min(gw - bw, left));   // always whole on the screen
@@ -1082,16 +1091,47 @@ public class BaseScoutRoute implements ClientModInitializer {
 		boxT = top;
 		boxW = bw;
 		boxH = bh;
-		int col = 0xFF000000 | hudColor;
-		graphics.fill(left, top, left + bw, top + bh, hudBg << 24);
+		int col = 0xFF000000 | hudColor, tcol = col;
+		boolean shadow = true;
+		if (boxStyle == 0) graphics.fill(left, top, left + bw, top + bh, hudBg << 24);
 		graphics.pose().pushMatrix();
 		graphics.pose().translate(left, top);
 		graphics.pose().scale(hudScale);
+		int plate = 0;
+		if (boxStyle == 1) {   // tooltip
+			graphics.fill(0, 0, baseW, baseH, 0xFF100010);
+			frame(graphics, 1, 1, baseW - 1, baseH - 1, 0xFF5000FF);
+			frame(graphics, 2, 2, baseW - 2, baseH - 2, 0xFF28007F);
+		} else if (boxStyle == 2) {   // clear dark
+			graphics.fill(0, 0, baseW, baseH, 0xB8000000);
+			frame(graphics, 0, 0, baseW, baseH, 0xFFFFFFFF);
+		} else if (boxStyle == 3) {   // colour bar, in the text's colour
+			graphics.fill(0, 0, baseW, baseH, 0xFF141416);
+			frame(graphics, 0, 0, baseW, baseH, 0xFF46464A);
+			graphics.fill(0, 0, 4, baseH, col);
+		} else if (boxStyle == 4) {   // parchment
+			slice(graphics, MAP_PAPER, 64, 64, 6, baseW, baseH, 0xFFD6BE96);
+			tcol = 0xFF463018;
+			shadow = false;
+			plate = 0xFF342412;
+		} else if (boxStyle == 5) {   // recipe toast
+			slice(graphics, TOAST_LIGHT, 160, 32, 3, baseW, baseH, 0xFFDEDEDE);
+			tcol = 0xFF282828;
+			shadow = false;
+			plate = 0xFF3C3C3C;
+		} else if (boxStyle == 6) {   // terminal
+			graphics.fill(0, 0, baseW, baseH, 0xFF040A04);
+			frame(graphics, 0, 0, baseW, baseH, 0xFF28A03C);
+			tcol = 0xFF46E664;
+			col = tcol;
+		}
 		if (nav) {
-			arrow(graphics, 9, 8, (float) Math.toRadians(rel));
-			graphics.text(mc.font, text, 1 + icon, 4, col);
+			int pcx = ox + 1 + isz / 2, pcy = baseH / 2;
+			if (plate != 0) graphics.fill(pcx - isz / 2 - 1, pcy - isz / 2 - 1, pcx + isz / 2 + 1, pcy + isz / 2 + 1, plate);   // a dark square behind the pointer on a light box
+			pointerAt(graphics, ptr, pcx, pcy, isz, (float) Math.toRadians(rel), col);
+			graphics.text(mc.font, text, ox + icon, (baseH - 8) / 2, tcol, shadow);
 		} else {
-			graphics.text(mc.font, text, 2, 2, col);
+			graphics.text(mc.font, text, ox + 2, (baseH - 8) / 2, tcol, shadow);
 		}
 		graphics.pose().popMatrix();
 		if (edit) {   // a frame in the text's colour, and a small white square on each corner: drag one to resize the box
@@ -1348,13 +1388,34 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static final Identifier ARROW = Identifier.withDefaultNamespace("textures/item/arrow.png");
 
 	/** The game's arrow (the bow's, 16 x 16, its tip at the top right) turned so it points up, then by the angle (radians, positive: clockwise). */
-	private static void arrow(GuiGraphicsExtractor graphics, int cx, int cy, float angle) {
-		graphics.pose().pushMatrix();
-		graphics.pose().translate(cx, cy);
-		graphics.pose().rotate(angle - (float) Math.toRadians(45));
-		graphics.pose().scale(0.75f);   // a bit smaller than the item (16 x 16 → 12 x 12)
-		graphics.blit(RenderPipelines.GUI_TEXTURED, ARROW, -8, -8, 0.0F, 0.0F, 16, 16, 16, 16);
-		graphics.pose().popMatrix();
+	private static boolean compassOk(Minecraft mc) {
+		if (compassPictures == null) compassPictures = mc.getResourceManager().getResource(Identifier.withDefaultNamespace("textures/item/compass_00.png")).isPresent();
+		return compassPictures;
+	}
+
+	/** The pointer turned to angle (radians, positive to the right) at the centre cx, cy, isz pixels big: the game's arrow, the game's compass (its 32 pictures, 0 = north) or a point. */
+	private static void pointerAt(GuiGraphicsExtractor g, int ptr, int cx, int cy, int isz, float angle, int col) {
+		g.pose().pushMatrix();
+		g.pose().translate(cx, cy);
+		g.pose().scale(isz / 16.0F);
+		if (ptr == 0) {
+			g.pose().rotate(angle - (float) Math.toRadians(45));
+			g.blit(RenderPipelines.GUI_TEXTURED, ARROW, -8, -8, 0.0F, 0.0F, 16, 16, 16, 16);
+		} else if (ptr == 1) {
+			int f = Math.floorMod(Math.round((float) Math.toDegrees(angle) / 360.0F * 32), 32);
+			g.blit(RenderPipelines.GUI_TEXTURED, Identifier.withDefaultNamespace(String.format("textures/item/compass_%02d.png", f)), -8, -8, 0.0F, 0.0F, 16, 16, 16, 16);
+		} else {
+			g.pose().rotate(angle);
+			for (int y = -7; y <= 5; y++) {   // a point: a tip, widening to the back, with a notch
+				int hw = Math.round((y + 7) * 5.5F / 13), gap = y >= 3 ? y - 2 : 0;
+				if (gap == 0) g.fill(-hw, y, hw + 1, y + 1, col);
+				else {
+					g.fill(-hw, y, -gap, y + 1, col);
+					g.fill(gap + 1, y, hw + 1, y + 1, col);
+				}
+			}
+		}
+		g.pose().popMatrix();
 	}
 
 	/** HSV (0..1 each) to 0xRRGGBB. */
@@ -1401,6 +1462,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 				hudScale = 1;
 				hudColor = 0xFFFF55;
 				hudBg = 0x90;
+				boxStyle = 0;
+				pointer = 0;
 				noticeX = -1;
 				noticeY = -1;
 				noticeScale = 1;
@@ -1410,6 +1473,16 @@ public class BaseScoutRoute implements ClientModInitializer {
 				save();
 			}).pos(this.width / 2 - 102, y).size(100, 20).build());
 			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).pos(this.width / 2 + 2, y).size(100, 20).build());
+			this.addRenderableWidget(Button.builder(Component.literal(tr("Box: ") + tr(BOX_STYLES[boxStyle])), b -> {
+				boxStyle = (boxStyle + 1) % BOX_STYLES.length;
+				b.setMessage(Component.literal(tr("Box: ") + tr(BOX_STYLES[boxStyle])));
+				save();
+			}).pos(this.width / 2 - 102, y - 78).size(100, 20).build());
+			this.addRenderableWidget(Button.builder(Component.literal(tr("Pointer: ") + tr(POINTERS[pointer])), b -> {
+				pointer = (pointer + 1) % POINTERS.length;
+				b.setMessage(Component.literal(tr("Pointer: ") + tr(POINTERS[pointer])));
+				save();
+			}).pos(this.width / 2 + 2, y - 78).size(100, 20).build());
 			this.addRenderableWidget(Button.builder(noticeToggle(), b -> {
 				notice = !notice;
 				b.setMessage(noticeToggle());
@@ -2553,6 +2626,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 		o.addProperty("notice", notice);
 		o.addProperty("msgsound", msgSound);
 		o.addProperty("noticesecs", noticeSecs);
+		o.addProperty("boxdesign", boxStyle);
+		o.addProperty("pointer", pointer);
 		o.addProperty("noticedesign", noticeStyle);
 		o.addProperty("noticex", noticeX);
 		o.addProperty("noticey", noticeY);
@@ -2676,6 +2751,8 @@ public class BaseScoutRoute implements ClientModInitializer {
 			if (o.has("lang")) Lang.pick = o.get("lang").getAsString().equals("fr") ? "fr" : "en";   // 1.31.0 and later
 			if (o.has("arrive")) arrive = Math.max(5, Math.min(50, o.get("arrive").getAsInt()));   // 1.28.0 and later
 			if (o.has("notice")) notice = o.get("notice").getAsBoolean();   // 1.29.2 and later
+			if (o.has("boxdesign")) boxStyle = Math.max(0, Math.min(BOX_STYLES.length - 1, o.get("boxdesign").getAsInt()));   // 1.29.9 and later
+			if (o.has("pointer")) pointer = Math.max(0, Math.min(POINTERS.length - 1, o.get("pointer").getAsInt()));
 			if (o.has("noticesecs")) noticeSecs = o.get("noticesecs").getAsInt() == 3 ? 3 : o.get("noticesecs").getAsInt() == 10 ? 10 : 5;
 			if (o.has("msgsound")) msgSound = o.get("msgsound").getAsBoolean();   // 1.29.3 and later
 			if (o.has("noticedesign")) noticeStyle = Math.max(0, Math.min(NOTICE_STYLES.length - 1, o.get("noticedesign").getAsInt()));   // 1.29.5 and later (the older "noticestyle" had other numbers)
