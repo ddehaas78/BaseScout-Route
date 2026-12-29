@@ -131,6 +131,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 	private static final String[] BOX_STYLES = { "Classic", "Tooltip", "Dark", "Colour bar", "Parchment", "Recipe toast", "Terminal" };
 	private static final int[] BOX_PAD = { 0, 3, 2, 2, 6, 4, 2 };   // the room each style's frame takes around the box's content
 	private static final String[] POINTERS = { "Arrow", "Compass", "Point" };
+	private static boolean panelRight = false;   // /route edit's panel: on the left (default) or on the right
 	private static int boxStyle = 0;   // the top box's look: the same ones as the cards, and Classic (a shaded background in the text's colour)
 	private static int pointer = 0;   // 0 the game's arrow, 1 the game's compass, 2 a point
 	private static Boolean compassPictures;   // are the game's compass pictures there (checked once)
@@ -1079,10 +1080,10 @@ public class BaseScoutRoute implements ClientModInitializer {
 		boolean nav = !Double.isNaN(rel);
 		int ptr = pointer == 1 && !compassOk(mc) ? 2 : pointer;   // no compass pictures: the point instead
 		int isz = ptr == 1 ? 20 : ptr == 2 ? 14 : 16;   // the pointer's size at size 1
-		int icon = nav ? isz + 2 : 0, gw = graphics.guiWidth(), gh = graphics.guiHeight();
+		int icon = nav ? isz + 1 + mc.font.width("  ") : 0, gw = graphics.guiWidth(), gh = graphics.guiHeight();
 		int pad = BOX_PAD[boxStyle], ox = pad + (boxStyle == 3 ? 4 : 0);   // the colour bar takes 4 more on the left
 		baseW = mc.font.width(text) + icon + 4 + 2 * pad + (boxStyle == 3 ? 4 : 0);   // the box at size 1, tight around the pointer and the text
-		baseH = (nav ? isz + 2 : 12) + 2 * pad;
+		baseH = (nav ? isz + 2 : 12) + 2 * pad;   // (the gap after the pointer is two spaces wide, like the one after the number)
 		int bw = Math.round(baseW * hudScale), bh = Math.round(baseH * hudScale);
 		int left = hudX < 0 ? (gw - bw) / 2 : Math.round(hudX * gw - bw / 2f), top = hudX < 0 ? (nav ? 2 : 1) : Math.round(hudY * gh);
 		left = Math.max(0, Math.min(gw - bw, left));   // always whole on the screen
@@ -1097,7 +1098,6 @@ public class BaseScoutRoute implements ClientModInitializer {
 		graphics.pose().pushMatrix();
 		graphics.pose().translate(left, top);
 		graphics.pose().scale(hudScale);
-		int plate = 0;
 		if (boxStyle == 1) {   // tooltip
 			graphics.fill(0, 0, baseW, baseH, 0xFF100010);
 			frame(graphics, 1, 1, baseW - 1, baseH - 1, 0xFF5000FF);
@@ -1113,12 +1113,10 @@ public class BaseScoutRoute implements ClientModInitializer {
 			slice(graphics, MAP_PAPER, 64, 64, 6, baseW, baseH, 0xFFD6BE96);
 			tcol = 0xFF463018;
 			shadow = false;
-			plate = 0xFF342412;
 		} else if (boxStyle == 5) {   // recipe toast
 			slice(graphics, TOAST_LIGHT, 160, 32, 3, baseW, baseH, 0xFFDEDEDE);
 			tcol = 0xFF282828;
 			shadow = false;
-			plate = 0xFF3C3C3C;
 		} else if (boxStyle == 6) {   // terminal
 			graphics.fill(0, 0, baseW, baseH, 0xFF040A04);
 			frame(graphics, 0, 0, baseW, baseH, 0xFF28A03C);
@@ -1127,7 +1125,6 @@ public class BaseScoutRoute implements ClientModInitializer {
 		}
 		if (nav) {
 			int pcx = ox + 1 + isz / 2, pcy = baseH / 2;
-			if (plate != 0) graphics.fill(pcx - isz / 2 - 1, pcy - isz / 2 - 1, pcx + isz / 2 + 1, pcy + isz / 2 + 1, plate);   // a dark square behind the pointer on a light box
 			pointerAt(graphics, ptr, pcx, pcy, isz, (float) Math.toRadians(rel), col);
 			graphics.text(mc.font, text, ox + icon, (baseH - 8) / 2, tcol, shadow);
 		} else {
@@ -1428,13 +1425,15 @@ public class BaseScoutRoute implements ClientModInitializer {
 
 	/** /route edit: drag the box anywhere, its corners to resize it, the colour wheel for its text, a bar for its background. Reset: top middle, size 1, yellow, default background. */
 	static class MoveScreen extends Screen {
-		private static final int R = 30;   // the wheel's radius
+		private static final int R = 26;   // the wheel's radius
+		private static final int PW = 156;   // the panel's content width
+		private int px = 14;   // where the content starts: on the left, or on the right when the panel is moved there
 		private int drag = 0;   // 11 to 14: the notice card (move, corner, width, height); 1 moving, 2 resizing (a corner), 3 resizing around the middle (top or bottom handle), 4 wheel, 5 brightness, 6 background
 		private double grabX, grabY;   // moving: where the box was grabbed; resizing: the opposite corner, which stays put
 		private boolean right, bottom;   // resizing: which corner is dragged
 		private boolean nRight, nBottom;   // the same, for the notice card
 		private float hue, sat, val;
-		private int wx, wy, sx, sy;   // the wheel's middle, the brightness bar's top left
+		private int wx, wy, sx, sy, by;   // the wheel's middle, the brightness bar's top left, the background bar's height
 
 		private final Screen parent;   // the keys window when opened from it, which comes back on Done
 
@@ -1454,8 +1453,33 @@ public class BaseScoutRoute implements ClientModInitializer {
 		}
 
 		@Override
-		protected void init() {
-			int y = this.height / 2 - 30;
+		protected void init() {   // a panel on a side, so the middle of the screen stays free to drag the boxes
+			px = panelRight ? this.width - PW - 14 : 14;
+			this.addRenderableWidget(Button.builder(Component.literal(panelRight ? "<" : ">"), b -> {
+				panelRight = !panelRight;
+				save();
+				this.rebuildWidgets();
+			}).pos(px + PW - 16, 8).size(16, 14).tooltip(Tooltip.create(Component.literal(tr("Moves this panel to the other side of the screen.")))).build());
+			this.addRenderableWidget(Button.builder(Component.literal(tr("Box: ") + tr(BOX_STYLES[boxStyle])), b -> {
+				boxStyle = (boxStyle + 1) % BOX_STYLES.length;
+				b.setMessage(Component.literal(tr("Box: ") + tr(BOX_STYLES[boxStyle])));
+				save();
+			}).pos(px, 36).size(PW, 20).build());
+			this.addRenderableWidget(Button.builder(Component.literal(tr("Pointer: ") + tr(POINTERS[pointer])), b -> {
+				pointer = (pointer + 1) % POINTERS.length;
+				b.setMessage(Component.literal(tr("Pointer: ") + tr(POINTERS[pointer])));
+				save();
+			}).pos(px, 58).size(PW, 20).build());
+			this.addRenderableWidget(Button.builder(noticeToggle(), b -> {
+				notice = !notice;
+				b.setMessage(noticeToggle());
+				save();
+			}).pos(px, 184).size(PW, 20).build());
+			this.addRenderableWidget(Button.builder(Component.literal(tr("Design: ") + tr(NOTICE_STYLES[noticeStyle])), b -> {
+				noticeStyle = (noticeStyle + 1) % NOTICE_STYLES.length;
+				b.setMessage(Component.literal(tr("Design: ") + tr(NOTICE_STYLES[noticeStyle])));
+				save();
+			}).pos(px, 206).size(PW, 20).build());
 			this.addRenderableWidget(Button.builder(Component.literal(tr("Reset")), b -> {
 				hudX = -1;
 				hudY = -1;
@@ -1471,32 +1495,14 @@ public class BaseScoutRoute implements ClientModInitializer {
 				noticeLines = 4;
 				readColor();
 				save();
-			}).pos(this.width / 2 - 102, y).size(100, 20).build());
-			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).pos(this.width / 2 + 2, y).size(100, 20).build());
-			this.addRenderableWidget(Button.builder(Component.literal(tr("Box: ") + tr(BOX_STYLES[boxStyle])), b -> {
-				boxStyle = (boxStyle + 1) % BOX_STYLES.length;
-				b.setMessage(Component.literal(tr("Box: ") + tr(BOX_STYLES[boxStyle])));
-				save();
-			}).pos(this.width / 2 - 102, y - 78).size(100, 20).build());
-			this.addRenderableWidget(Button.builder(Component.literal(tr("Pointer: ") + tr(POINTERS[pointer])), b -> {
-				pointer = (pointer + 1) % POINTERS.length;
-				b.setMessage(Component.literal(tr("Pointer: ") + tr(POINTERS[pointer])));
-				save();
-			}).pos(this.width / 2 + 2, y - 78).size(100, 20).build());
-			this.addRenderableWidget(Button.builder(noticeToggle(), b -> {
-				notice = !notice;
-				b.setMessage(noticeToggle());
-				save();
-			}).pos(this.width / 2 - 102, y - 54).size(100, 20).build());
-			this.addRenderableWidget(Button.builder(Component.literal(tr("Design: ") + tr(NOTICE_STYLES[noticeStyle])), b -> {
-				noticeStyle = (noticeStyle + 1) % NOTICE_STYLES.length;
-				b.setMessage(Component.literal(tr("Design: ") + tr(NOTICE_STYLES[noticeStyle])));
-				save();
-			}).pos(this.width / 2 + 2, y - 54).size(100, 20).build());
-			wx = this.width / 2 - 12;
-			wy = Math.min(this.height / 2 + 30, this.height - R - 4);
-			sx = wx + R + 12;
+				this.rebuildWidgets();   // the buttons' texts
+			}).pos(px, 232).size(76, 20).build());
+			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).pos(px + 80, 232).size(76, 20).build());
+			wx = px + R + 2;
+			wy = 84 + R;
+			sx = wx + R + 10;
 			sy = wy - R;
+			by = wy + R + 10;
 		}
 
 		@Override
@@ -1506,10 +1512,15 @@ public class BaseScoutRoute implements ClientModInitializer {
 
 		@Override
 		public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+			graphics.fill(px - 8, 6, px + PW + 8, this.height - 6, 0x96000000);   // the panel
+			frame(graphics, px - 8, 6, px + PW + 8, this.height - 6, 0xFF6E6E6E);
 			super.extractRenderState(graphics, mouseX, mouseY, delta);
-			int y = this.height / 2 - 30;
-			graphics.centeredText(this.font, tr("Drag a box to move it, a corner to resize it, the notice's middle handles to stretch it"), this.width / 2, y - 26, 0xFFFFFFFF);
-			graphics.centeredText(this.font, tr("Text colour below · Reset: top, normal size, yellow · Done or Esc"), this.width / 2, y - 14, 0xFFAAAAAA);
+			graphics.centeredText(this.font, tr("Edit the boxes"), px + PW / 2 - 8, 12, 0xFFFFD85A);
+			titled(graphics, "Top box", 26);
+			titled(graphics, "Chat cards", 172);
+			int mid = panelRight ? (px - 8) / 2 : (px + PW + 8 + this.width) / 2;   // the middle of what the panel leaves free
+			graphics.centeredText(this.font, tr("Drag a box to move it, a corner to resize it, the notice's middle handles to stretch it"), mid, this.height - 70, 0xFFFFFFFF);
+			graphics.centeredText(this.font, tr("Reset: top, normal size, yellow · Done or Esc"), mid, this.height - 58, 0xFFAAAAAA);
 			for (int dy = -R; dy < R; dy += 2) for (int dx = -R; dx < R; dx += 2) {   // the wheel: hue around, saturation outwards
 				double d = Math.hypot(dx + 1, dy + 1);
 				if (d > R) continue;
@@ -1523,14 +1534,20 @@ public class BaseScoutRoute implements ClientModInitializer {
 			int ty = sy + Math.round((1 - val) * (2 * R - 1));
 			graphics.fill(sx - 2, ty - 1, sx + 10, ty + 1, 0xFFFFFFFF);
 			graphics.fill(sx + 14, sy, sx + 30, sy + 16, 0xFF000000 | hudColor);   // the colour itself
-			int ox = this.width / 2 - 60, oy = wy + R + 8, at = ox + Math.round(hudBg * 120 / 255f);   // the background's opacity: a bar to drag
-			graphics.fill(ox, oy + 2, ox + 120, oy + 4, 0xFF555555);
-			graphics.fill(ox, oy + 2, at, oy + 4, 0xFFFFFFFF);
-			graphics.fill(at - 2, oy - 2, at + 2, oy + 8, 0xFFFFFFFF);
-			graphics.centeredText(this.font, trf("Background: %d%%", Math.round(hudBg * 100 / 255f)), this.width / 2, oy + 11, 0xFFFFFFFF);
+			int at = px + Math.round(hudBg * PW / 255f);   // the background's opacity: a bar to drag
+			graphics.fill(px, by + 2, px + PW, by + 4, 0xFF555555);
+			graphics.fill(px, by + 2, at, by + 4, 0xFFFFFFFF);
+			graphics.fill(at - 2, by - 2, at + 2, by + 8, 0xFFFFFFFF);
+			graphics.centeredText(this.font, trf("Background: %d%%", Math.round(hudBg * 100 / 255f)), px + PW / 2, by + 11, 0xFFFFFFFF);
 			if (drag == 1) graphics.fill(this.width / 2, 0, this.width / 2 + 1, this.height, hudX == 0.5f ? 0xFF55FF55 : 0x60FFFFFF);   // the middle line, green when centred
 			box(graphics, true);
 			notices(graphics, true);
+		}
+
+		private void titled(GuiGraphicsExtractor g, String en, int y) {   // a section's title and a line after it
+			String h = tr(en);
+			g.text(this.font, h, px, y, 0xFFFFD85A);
+			g.fill(px + this.font.width(h) + 6, y + 4, px + PW, y + 5, 0xFF555555);
 		}
 
 		/** The notice card under the mouse: 11 its body (move), 12 a corner (resize), 13 a side's middle (width), 14 the top's or bottom's middle (height); 0 none. */
@@ -1563,7 +1580,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 
 		private void pick(double mx, double my) {   // a click or drag on the wheel or a bar
 			if (drag == 6) {
-				hudBg = (int) Math.round(Math.max(0, Math.min(1, (mx - (this.width / 2 - 60)) / 120)) * 255);
+				hudBg = (int) Math.round(Math.max(0, Math.min(1, (mx - px) / PW)) * 255);
 				return;
 			}
 			if (drag == 4) {
@@ -1584,7 +1601,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			bottom = Math.abs(my - (boxT + boxH)) < Math.abs(my - boxT);
 			if (Math.hypot(mx - wx, my - wy) <= R + 2) drag = 4;
 			else if (mx >= sx - 2 && mx <= sx + 10 && my >= sy - 2 && my <= sy + 2 * R + 2) drag = 5;
-			else if (Math.abs(mx - this.width / 2) <= 64 && my >= wy + R + 4 && my <= wy + R + 18) drag = 6;
+			else if (mx >= px - 4 && mx <= px + PW + 4 && my >= by - 4 && my <= by + 10) drag = 6;
 			else if (Math.abs(mx - (right ? boxL + boxW : boxL)) <= 4 && Math.abs(my - (bottom ? boxT + boxH : boxT)) <= 4) {
 				drag = 2;
 				grabX = right ? boxL : boxL + boxW;
@@ -1599,7 +1616,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 				drag = 1;
 				grabX = mx - boxL;
 				grabY = my - boxT;
-			} else return false;
+			} else return mx >= px - 8 && mx <= px + PW + 8;   // the panel's empty parts take the click, so nothing is grabbed under it
 			if (drag >= 4 && drag <= 6) pick(mx, my);
 			return true;
 		}
@@ -2627,6 +2644,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 		o.addProperty("msgsound", msgSound);
 		o.addProperty("noticesecs", noticeSecs);
 		o.addProperty("boxdesign", boxStyle);
+		o.addProperty("editpanel", panelRight);
 		o.addProperty("pointer", pointer);
 		o.addProperty("noticedesign", noticeStyle);
 		o.addProperty("noticex", noticeX);
@@ -2751,6 +2769,7 @@ public class BaseScoutRoute implements ClientModInitializer {
 			if (o.has("lang")) Lang.pick = o.get("lang").getAsString().equals("fr") ? "fr" : "en";   // 1.31.0 and later
 			if (o.has("arrive")) arrive = Math.max(5, Math.min(50, o.get("arrive").getAsInt()));   // 1.28.0 and later
 			if (o.has("notice")) notice = o.get("notice").getAsBoolean();   // 1.29.2 and later
+			if (o.has("editpanel")) panelRight = o.get("editpanel").getAsBoolean();
 			if (o.has("boxdesign")) boxStyle = Math.max(0, Math.min(BOX_STYLES.length - 1, o.get("boxdesign").getAsInt()));   // 1.29.9 and later
 			if (o.has("pointer")) pointer = Math.max(0, Math.min(POINTERS.length - 1, o.get("pointer").getAsInt()));
 			if (o.has("noticesecs")) noticeSecs = o.get("noticesecs").getAsInt() == 3 ? 3 : o.get("noticesecs").getAsInt() == 10 ? 10 : 5;

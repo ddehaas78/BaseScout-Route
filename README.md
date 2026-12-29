@@ -74,6 +74,7 @@ Made from Fabric's example mod (FabricMC/fabric-example-mod, branch 26.3). Every
 
 | Version | Changes |
 |---|---|
+| 1.29.10 | `/route edit` has a panel on the left now (Top box and Chat cards), so the middle of the screen stays free to place the boxes (the small **>** button moves the panel to the right side). The top box's pointer has no square behind it any more, and there is the same gap after it as between the number and the name |
 | 1.29.9 | **The box at the top has designs too**: in `/route edit`, the **Box** button picks Classic (as before), Tooltip, Dark, Colour bar, Parchment, Recipe toast or Terminal. New **Pointer** button: the game's arrow (bigger now), the game's compass or a point |
 | 1.29.8 | Fixed: the box at the top (where to go) no longer disappears for half a second when you close the `/route gui` or `/route edit` window. New **Card time** setting (3, 5 or 10 seconds) on the Sounds and tips page for the squad message cards |
 | 1.29.7 | Routes copied from the site in another language (long codes) now keep the structure's English name, so the stop tips and the mod's French names work whatever language the site was in |
